@@ -9,6 +9,14 @@
     <!-- Mantener la wifi activa mientras el teléfono está escondido -->
     <uses-permission android:name="android.permission.WAKE_LOCK" />
 
+
+    <!-- Para saber si el móvil tiene la pantalla de «Enviar pantalla» -->
+    <queries>
+        <intent>
+            <action android:name="android.settings.CAST_SETTINGS" />
+        </intent>
+    </queries>
+
     <application
         android:allowBackup="true"
         android:icon="@mipmap/ic_launcher"

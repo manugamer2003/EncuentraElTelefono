@@ -100,12 +100,19 @@ private fun LobbyScreen(game: HostGame) {
             .padding(20.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
-        Text("Encuentra el Teléfono", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                "Encuentra el Teléfono",
+                style = MaterialTheme.typography.headlineMedium,
+                fontWeight = FontWeight.Bold,
+                modifier = Modifier.weight(1f),
+            )
+            CastButton()
+        }
         InfoCard(
             "Los demás jugadores abren la app en su móvil, pulsan «Jugar» y crean su monigote. Aparecerán aquí." +
                 (game.localIp?.let { "\nSi no aparecen, que escriban esta dirección: $it" } ?: "") +
-                "\n\nPara verlo en la tele: gira este móvil en horizontal, abre los ajustes rápidos, " +
-                "pulsa «Enviar pantalla» y elige vuestro Chromecast."
+                "\n\nPara ver la partida en la tele, pulsa «Ver en la tele»."
         )
         game.serverError?.let { Text(it, color = MaterialTheme.colorScheme.error) }
 
