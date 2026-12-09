@@ -22,7 +22,12 @@ import kotlinx.coroutines.launch
 import org.json.JSONObject
 import kotlin.random.Random
 
-enum class HostPhase { PROFILE, LOBBY, HIDING, SEARCHING, TURN_OVER, GAME_OVER }
+enum class HostPhase { PROFILE, LOBBY, HIDING, COUNTDOWN, SEARCHING, TURN_OVER, GAME_OVER }
+
+/** Tiempo máximo para esconder los móviles. */
+const val HIDE_LIMIT_SEC = 180
+/** Cuenta atrás desde que todos han escondido su móvil hasta que empieza la búsqueda. */
+const val COUNTDOWN_SEC = 15
 
 data class Player(
     val name: String,
@@ -66,6 +71,12 @@ class HostGame(context: Context) : HostServer.Listener {
     var difficulty by mutableStateOf(Difficulty.NORMAL)
     var timeLimitSec by mutableIntStateOf(180)
     var remainingSec by mutableIntStateOf(0)
+        private set
+    /** Segundos que quedan para esconder los móviles. */
+    var hideRemainingSec by mutableIntStateOf(0)
+        private set
+    /** Segundos que faltan para que empiece la búsqueda. */
+    var countdownSec by mutableIntStateOf(0)
         private set
     var turnNumber by mutableIntStateOf(0)
         private set
@@ -182,8 +193,51 @@ class HostGame(context: Context) : HostServer.Listener {
         hiders.addAll(players.filter { it.connected && it.name != newSeeker.name }.map { Hider(it.name) })
         turnNumber++
         phase = HostPhase.HIDING
-        hiders.forEach { send(it.name, msg(Msg.HIDE, "seeker" to newSeeker.name)) }
-        send(newSeeker.name, msg(Msg.SEEK_PREPARE, "total" to hiders.size))
+        hideRemainingSec = HIDE_LIMIT_SEC
+        hiders.forEach { send(it.name, msg(Msg.HIDE, "seeker" to newSeeker.name, "limit" to HIDE_LIMIT_SEC)) }
+        send(newSeeker.name, msg(Msg.SEEK_PREPARE, "total" to hiders.size, "limit" to HIDE_LIMIT_SEC))
+        // Tiempo para esconder: si se acaba, empieza la cuenta atrás aunque falte alguien
+        timerJob = scope.launch {
+            while (hideRemainingSec > 0) {
+                delay(1_000)
+                hideRemainingSec--
+                sendToTurn(msg(Msg.HIDE_TIME, "remaining" to hideRemainingSec))
+            }
+            startCountdown()
+        }
+    }
+
+    /**
+     * Todos han escondido su móvil (o se acabó el tiempo para esconder):
+     * cuenta atrás de [COUNTDOWN_SEC] segundos y empieza la búsqueda.
+     */
+    fun startCountdown() {
+        if (phase != HostPhase.HIDING) return
+        cancelTimer()
+        hiders.removeAll { player(it.name)?.connected != true }
+        if (hiders.isEmpty()) {
+            backToLobby()
+            return
+        }
+        // Quien no llegó a pulsar «¡Ya está escondido!» juega con el móvil donde lo haya dejado
+        for (i in hiders.indices) hiders[i] = hiders[i].copy(ready = true)
+        phase = HostPhase.COUNTDOWN
+        countdownSec = COUNTDOWN_SEC
+        sendToTurn(msg(Msg.COUNTDOWN, "remaining" to countdownSec))
+        timerJob = scope.launch {
+            while (countdownSec > 0) {
+                delay(1_000)
+                countdownSec--
+                sendToTurn(msg(Msg.COUNTDOWN, "remaining" to countdownSec))
+            }
+            startSearch()
+        }
+    }
+
+    /** Envía un mensaje al que busca y a todos los que esconden en este turno. */
+    private fun sendToTurn(message: JSONObject) {
+        seekerName?.let { send(it, message) }
+        hiders.forEach { send(it.name, message) }
     }
 
     /** Pasa al siguiente turno, o al final si ya han buscado todos. */
@@ -192,8 +246,9 @@ class HostGame(context: Context) : HostServer.Listener {
     }
 
     /** Empieza la búsqueda: los móviles escondidos empiezan a pitar. */
-    fun startSearch() {
-        if (phase != HostPhase.HIDING) return
+    private fun startSearch() {
+        if (phase != HostPhase.COUNTDOWN) return
+        cancelTimer()
         hiders.removeAll { player(it.name)?.connected != true }
         if (hiders.isEmpty()) {
             backToLobby()
@@ -389,14 +444,27 @@ class HostGame(context: Context) : HostServer.Listener {
         when (phase) {
             HostPhase.PROFILE, HostPhase.LOBBY -> send(name, waitMsg("Esperando a que empiece la partida…"))
             HostPhase.HIDING -> when {
-                name == seekerName -> send(name, msg(Msg.SEEK_PREPARE, "total" to hiders.size))
+                name == seekerName ->
+                    send(name, msg(Msg.SEEK_PREPARE, "total" to hiders.size, "limit" to hideRemainingSec))
                 else -> {
                     // Aún le da tiempo a esconder su móvil en este turno
                     val index = hiders.indexOfFirst { it.name == name }
                     if (index >= 0) hiders[index] = Hider(name) else hiders.add(Hider(name))
-                    send(name, msg(Msg.HIDE, "seeker" to (seekerName ?: "")))
-                    send(seekerName ?: "", msg(Msg.SEEK_PREPARE, "total" to hiders.size))
+                    send(name, msg(Msg.HIDE, "seeker" to (seekerName ?: ""), "limit" to hideRemainingSec))
+                    send(seekerName ?: "", msg(Msg.SEEK_PREPARE, "total" to hiders.size, "limit" to hideRemainingSec))
                 }
+            }
+            HostPhase.COUNTDOWN -> when {
+                name == seekerName -> {
+                    send(name, msg(Msg.SEEK_PREPARE, "total" to hiders.size, "limit" to 0))
+                    send(name, msg(Msg.COUNTDOWN, "remaining" to countdownSec))
+                }
+                hiders.any { it.name == name } -> {
+                    // Su móvil ya está escondido: que siga a oscuras
+                    send(name, msg(Msg.HIDE, "seeker" to (seekerName ?: ""), "limit" to 0))
+                    send(name, msg(Msg.COUNTDOWN, "remaining" to countdownSec))
+                }
+                else -> send(name, waitMsg("Hay un turno en marcha. ¡Jugarás en el siguiente!"))
             }
             HostPhase.SEARCHING -> {
                 if (name == seekerName) {
@@ -417,7 +485,7 @@ class HostGame(context: Context) : HostServer.Listener {
         if (index < 0) return
         hiders[index] = hiders[index].copy(ready = true)
         // Cuando todos han escondido su móvil, empieza la búsqueda sola
-        if (hiders.all { it.ready || player(it.name)?.connected != true }) startSearch()
+        if (hiders.all { it.ready || player(it.name)?.connected != true }) startCountdown()
     }
 
     override fun onClientClosed(connection: Connection) {
@@ -428,7 +496,7 @@ class HostGame(context: Context) : HostServer.Listener {
         if (phase == HostPhase.HIDING) {
             // Si no llegó a esconderlo, deja de contar en este turno
             hiders.removeAll { it.name == name && !it.ready }
-            if (hiders.isNotEmpty() && hiders.all { it.ready || player(it.name)?.connected != true }) startSearch()
+            if (hiders.isNotEmpty() && hiders.all { it.ready || player(it.name)?.connected != true }) startCountdown()
         }
         // Durante la búsqueda sigue contando: se puede marcar tocando su monigote
     }

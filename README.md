@@ -14,9 +14,10 @@ casa. Los móviles pitan de vez en cuando y el que busca tiene que encontrarlos 
 4. En cada turno busca un jugador, elegido **al azar** entre los que aún no han buscado (el anfitrión
    también puede tocarle). Todos los demás esconden su móvil, el de la tele incluido:
    - El que busca cierra los ojos. Su móvil no se esconde.
-   - Los demás esconden su móvil y pulsan «¡Ya está escondido!» (en el móvil de la tele sale un botón
-     grande para eso). Cuando todos están listos, empieza la cuenta atrás y los móviles escondidos
-     bajan el brillo y empiezan a pitar. La tele se sigue viendo igual aunque el móvil anfitrión
+   - Los demás tienen **3 minutos** para esconder su móvil y pulsar «¡Ya está escondido!» (en el móvil
+     de la tele sale un botón grande para eso). Si se acaban los 3 minutos, se sigue igualmente.
+   - Cuando todos están listos hay una cuenta atrás de **15 segundos** y después empieza la búsqueda:
+     los móviles escondidos bajan el brillo y empiezan a pitar. La tele se sigue viendo igual aunque el móvil anfitrión
      esté escondido.
    - Al encontrar un móvil, se toca su pantalla (en un jugador, después «¡Me ha encontrado!»; en el
      móvil de la tele basta con tocarlo).

@@ -49,6 +49,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.encuentraeltelefono.game.COUNTDOWN_SEC
 import com.encuentraeltelefono.game.Hat
 import com.encuentraeltelefono.game.Look
 import com.encuentraeltelefono.game.MAX_NAME_LENGTH
@@ -104,8 +105,15 @@ fun PlayerScreen(game: PlayerGame, onExit: () -> Unit) {
                     textAlign = TextAlign.Center,
                 )
                 Text(
+                    "Te quedan ${formatTime(game.hideRemaining)} para esconderlo",
+                    style = MaterialTheme.typography.titleLarge,
+                    fontWeight = FontWeight.Bold,
+                    color = if (game.hideRemaining <= 30) MaterialTheme.colorScheme.error
+                    else MaterialTheme.colorScheme.onBackground,
+                )
+                Text(
                     "Pulsa el botón, déjalo en su escondite y vuelve con los demás. " +
-                        "Cuando todos estéis listos empezará a pitar.",
+                        "Cuando todos estéis listos, $COUNTDOWN_SEC segundos después empezará a pitar.",
                     textAlign = TextAlign.Center,
                 )
                 Button(onClick = game::markReady, modifier = Modifier.fillMaxWidth().height(72.dp)) {
@@ -275,7 +283,12 @@ private fun ColumnScope.LookingForHost(game: PlayerGame) {
 
 @Composable
 private fun ColumnScope.SeekerContent(game: PlayerGame) {
-    if (!game.seekStarted) {
+    if (!game.seekStarted && game.countdown >= 0) {
+        Text("¡Todos escondidos!", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
+        Text("Empiezas a buscar en", style = MaterialTheme.typography.titleLarge)
+        Text("${game.countdown}", fontSize = 120.sp, fontWeight = FontWeight.Black)
+        Monigote(game.look, Pose.SEEKER_WAITING, boxSize = 120.dp)
+    } else if (!game.seekStarted) {
         Monigote(game.look, Pose.SEEKER_WAITING, boxSize = 160.dp)
         Text(
             "¡Te toca buscar!",
@@ -283,10 +296,14 @@ private fun ColumnScope.SeekerContent(game: PlayerGame) {
             fontWeight = FontWeight.Black,
         )
         Text(
-            "🙈 Cierra los ojos mientras los demás esconden su móvil (${game.seekTotal}). " +
-                "La búsqueda empieza cuando todos estén listos.",
+            "🙈 Cierra los ojos mientras los demás esconden su móvil (${game.seekTotal}).",
             textAlign = TextAlign.Center,
             style = MaterialTheme.typography.titleMedium,
+        )
+        Text(
+            "Tiempo para esconder: ${formatTime(game.hideRemaining)}",
+            style = MaterialTheme.typography.titleLarge,
+            fontWeight = FontWeight.Bold,
         )
     } else {
         Text(

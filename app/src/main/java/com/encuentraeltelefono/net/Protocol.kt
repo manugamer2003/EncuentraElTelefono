@@ -24,8 +24,10 @@ object Msg {
     const val WELCOME = "welcome"
     const val REJECT = "reject"         // reason
     const val WAIT = "wait"             // text: qué mostrar mientras espera
-    const val HIDE = "hide"             // seeker: quien busca; esconde tu móvil
-    const val SEEK_PREPARE = "seek_prepare" // te toca buscar: cierra los ojos
+    const val HIDE = "hide"             // seeker, limit: quien busca y segundos para esconder
+    const val HIDE_TIME = "hide_time"   // remaining: segundos que quedan para esconder
+    const val COUNTDOWN = "countdown"   // remaining: segundos hasta que empieza la búsqueda
+    const val SEEK_PREPARE = "seek_prepare" // total, limit: te toca buscar, cierra los ojos
     const val SEARCH = "search"         // diff, seeker: empieza a pitar
     const val SEEK_STATUS = "seek_status"   // remaining, found, total (para el que busca)
     const val ACK_FOUND = "ack_found"

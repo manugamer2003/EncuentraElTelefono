@@ -52,7 +52,7 @@ fun HostScreen(game: HostGame, onExit: () -> Unit) {
     when (game.phase) {
         HostPhase.PROFILE -> HostProfileScreen(game)
         HostPhase.LOBBY -> LobbyScreen(game)
-        HostPhase.HIDING, HostPhase.SEARCHING, HostPhase.TURN_OVER -> TurnScreen(game)
+        HostPhase.HIDING, HostPhase.COUNTDOWN, HostPhase.SEARCHING, HostPhase.TURN_OVER -> TurnScreen(game)
         HostPhase.GAME_OVER -> GameOverScreen(game)
     }
 }
@@ -189,13 +189,16 @@ private fun TurnScreen(game: HostGame) {
     // (a la tele sigue llegando la imagen normal).
     val hostHider = game.hostHider
     val hostHidden = hostHider != null && !hostHider.found &&
-        ((game.phase == HostPhase.HIDING && hostHider.ready) || game.phase == HostPhase.SEARCHING)
+        ((game.phase == HostPhase.HIDING && hostHider.ready) ||
+            game.phase == HostPhase.COUNTDOWN || game.phase == HostPhase.SEARCHING)
     if (hostHidden) DimScreen()
 
     BoxWithConstraints(Modifier.fillMaxSize().safeDrawingPadding().padding(16.dp)) {
         val landscape = maxWidth > maxHeight
-        val seekerSize = if (landscape) (maxHeight * 0.32f) else 140.dp
-        val hiderSize = if (landscape) (maxHeight * 0.22f) else 88.dp
+        // Mientras se esconde hay más botones abajo: monigotes algo más pequeños
+        val compact = game.phase == HostPhase.HIDING || game.phase == HostPhase.COUNTDOWN
+        val seekerSize = if (landscape) (maxHeight * (if (compact) 0.24f else 0.32f)) else 140.dp
+        val hiderSize = if (landscape) (maxHeight * (if (compact) 0.18f else 0.22f)) else 88.dp
 
         Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             // ----- Parte de arriba: temporizador o aviso -----
@@ -220,12 +223,12 @@ private fun TurnScreen(game: HostGame) {
                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
                         Monigote(
                             seeker.look,
-                            if (game.phase == HostPhase.HIDING) Pose.SEEKER_WAITING else Pose.SEEKER,
+                            if (game.phase == HostPhase.SEARCHING) Pose.SEEKER else Pose.SEEKER_WAITING,
                             boxSize = seekerSize,
                         )
                         Text(seeker.name, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
                         Text(
-                            if (game.phase == HostPhase.HIDING) "¡con los ojos cerrados!" else "busca",
+                            if (game.phase == HostPhase.SEARCHING) "busca" else "¡con los ojos cerrados!",
                             style = MaterialTheme.typography.titleMedium,
                         )
                     }
@@ -284,19 +287,54 @@ private fun TurnHeader(game: HostGame, landscape: Boolean) {
     when (game.phase) {
         HostPhase.HIDING -> {
             val ready = game.hiders.count { it.ready }
-            Text(
-                "Turno ${game.turnNumber} · ¡$seekerName, cierra los ojos!",
-                style = MaterialTheme.typography.headlineMedium,
-                fontWeight = FontWeight.Bold,
-                textAlign = TextAlign.Center,
-                modifier = Modifier.fillMaxWidth(),
-            )
-            Text(
-                "Los demás: esconded vuestro móvil y pulsad «¡Ya está escondido!»  ($ready de ${game.hiders.size} listos)",
-                style = MaterialTheme.typography.titleMedium,
-                textAlign = TextAlign.Center,
-                modifier = Modifier.fillMaxWidth(),
-            )
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    "Turno ${game.turnNumber}\n¡$seekerName, cierra los ojos!",
+                    style = MaterialTheme.typography.titleLarge,
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier.weight(1f),
+                )
+                Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.weight(1.4f)) {
+                    Text("¡Esconded vuestro móvil!", style = MaterialTheme.typography.titleMedium)
+                    Text(
+                        formatTime(game.hideRemainingSec),
+                        fontSize = if (landscape) 64.sp else 52.sp,
+                        fontWeight = FontWeight.Black,
+                        color = if (game.hideRemainingSec <= 30) MaterialTheme.colorScheme.error
+                        else MaterialTheme.colorScheme.onBackground,
+                    )
+                }
+                Text(
+                    "Escondidos\n$ready de ${game.hiders.size}",
+                    style = MaterialTheme.typography.titleLarge,
+                    textAlign = TextAlign.End,
+                    modifier = Modifier.weight(1f),
+                )
+            }
+        }
+        HostPhase.COUNTDOWN -> {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    "¡Todos escondidos!\n$seekerName busca en…",
+                    style = MaterialTheme.typography.titleLarge,
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier.weight(1f),
+                )
+                Text(
+                    "${game.countdownSec}",
+                    fontSize = if (landscape) 72.sp else 60.sp,
+                    fontWeight = FontWeight.Black,
+                    color = MaterialTheme.colorScheme.error,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.weight(1.4f),
+                )
+                Text(
+                    "Turno ${game.turnNumber}",
+                    style = MaterialTheme.typography.titleLarge,
+                    textAlign = TextAlign.End,
+                    modifier = Modifier.weight(1f),
+                )
+            }
         }
         HostPhase.SEARCHING -> {
             val found = game.hiders.count { it.found }
@@ -355,6 +393,7 @@ private fun HiderFigure(game: HostGame, hider: Hider, size: androidx.compose.ui.
     val (pose, status) = when (game.phase) {
         HostPhase.HIDING ->
             if (hider.ready) Pose.READY to "¡escondido!" else Pose.IDLE to "escondiendo…"
+        HostPhase.COUNTDOWN -> Pose.READY to "¡escondido!"
         HostPhase.SEARCHING -> when {
             hider.found -> Pose.FOUND to "¡pillado! ${formatTime(hider.foundAtSec ?: 0)}"
             !player.connected -> Pose.HIDDEN to "sin conexión"
@@ -380,16 +419,6 @@ private fun HiderFigure(game: HostGame, hider: Hider, size: androidx.compose.ui.
 private fun TurnButtons(game: HostGame) {
     val hostHider = game.hostHider
     val hostName = game.hostPlayer?.name ?: ""
-    // Botones grandes para quien tiene el móvil anfitrión cuando le toca esconderlo
-    if (game.phase == HostPhase.HIDING && hostHider != null && !hostHider.ready) {
-        Button(
-            onClick = game::hostReady,
-            modifier = Modifier.fillMaxWidth().height(64.dp),
-            colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.tertiary),
-        ) {
-            Text("$hostName: ¡ya está escondido este móvil!", style = MaterialTheme.typography.titleMedium)
-        }
-    }
     if (game.phase == HostPhase.TURN_OVER && game.hostRecovering) {
         Button(
             onClick = game::hostRecovered,
@@ -403,9 +432,19 @@ private fun TurnButtons(game: HostGame) {
         when (game.phase) {
             HostPhase.HIDING -> {
                 OutlinedButton(onClick = game::cancelTurn, modifier = Modifier.weight(1f)) { Text("Cancelar turno") }
-                OutlinedButton(onClick = game::startSearch, modifier = Modifier.weight(1f)) { Text("¡A buscar ya!") }
+                OutlinedButton(onClick = game::startCountdown, modifier = Modifier.weight(1f)) { Text("¡Ya están todos!") }
+                // Botón grande para quien tiene el móvil anfitrión cuando le toca esconderlo
+                if (hostHider != null && !hostHider.ready) {
+                    Button(
+                        onClick = game::hostReady,
+                        modifier = Modifier.weight(2f).height(56.dp),
+                        colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.tertiary),
+                    ) {
+                        Text("$hostName: ¡ya está escondido este móvil!", style = MaterialTheme.typography.titleMedium)
+                    }
+                }
             }
-            HostPhase.SEARCHING -> {
+            HostPhase.COUNTDOWN, HostPhase.SEARCHING -> {
                 OutlinedButton(onClick = game::cancelTurn, modifier = Modifier.weight(1f)) { Text("Cancelar turno") }
             }
             HostPhase.TURN_OVER -> {

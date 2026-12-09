@@ -64,6 +64,12 @@ class PlayerGame(context: Context) {
         private set
     var seekTotal by mutableIntStateOf(0)
         private set
+    /** Segundos que quedan para esconder los móviles. */
+    var hideRemaining by mutableIntStateOf(0)
+        private set
+    /** Segundos hasta que empieza la búsqueda; -1 si aún no ha empezado la cuenta atrás. */
+    var countdown by mutableIntStateOf(-1)
+        private set
     /** Se cortó la conexión en mitad de la búsqueda (el móvil sigue pitando igual). */
     var connectionLost by mutableStateOf(false)
         private set
@@ -189,7 +195,15 @@ class PlayerGame(context: Context) {
             Msg.HIDE -> {
                 stopBeeping()
                 seekerName = message.optString("seeker")
+                hideRemaining = message.optInt("limit")
+                countdown = -1
                 phase = PlayerPhase.HIDE
+            }
+            Msg.HIDE_TIME -> hideRemaining = message.optInt("remaining")
+            Msg.COUNTDOWN -> {
+                countdown = message.optInt("remaining")
+                // Se acabó el tiempo para esconder: el móvil se queda donde esté
+                if (phase == PlayerPhase.HIDE) phase = PlayerPhase.HIDDEN_READY
             }
             Msg.SEEK_PREPARE -> {
                 stopBeeping()
@@ -197,7 +211,9 @@ class PlayerGame(context: Context) {
                 if (phase != PlayerPhase.SEEKER) {
                     seekStarted = false
                     seekFound = 0
+                    countdown = -1
                 }
+                hideRemaining = message.optInt("limit")
                 phase = PlayerPhase.SEEKER
             }
             Msg.SEEK_STATUS -> {
