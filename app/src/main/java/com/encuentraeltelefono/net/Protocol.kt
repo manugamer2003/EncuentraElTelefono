@@ -15,7 +15,7 @@ const val NSD_SERVICE_NAME = "EncuentraElTelefono"
  */
 object Msg {
     // Móvil del jugador -> anfitrión
-    const val HELLO = "hello"           // name, color, hat, face, outfit
+    const val HELLO = "hello"           // name, color, hat, face, outfit; spectator: solo mira
     const val READY = "ready"           // ya he escondido mi móvil
     const val FOUND = "found"           // el que busca me ha encontrado
     const val RECOVERED = "recovered"   // me han recuperado tras acabar el tiempo
@@ -33,6 +33,8 @@ object Msg {
     const val ACK_FOUND = "ack_found"
     const val TIMEOUT = "timeout"       // se acabó el tiempo y no te encontraron
     const val PING = "ping"
+    /** Para los espectadores: todo lo que se ve en la tele (ver TvView.structureJson) y los relojes. */
+    const val STATE = "state"
 }
 
 fun msg(type: String, vararg fields: Pair<String, Any>): JSONObject =

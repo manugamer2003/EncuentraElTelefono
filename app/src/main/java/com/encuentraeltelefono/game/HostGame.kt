@@ -62,38 +62,38 @@ data class Hider(
  * Con [online] los jugadores entran en una sala por internet (código de sala);
  * si no, se conectan por la misma wifi.
  */
-class HostGame(context: Context, val online: Boolean = false) : HostListener {
+class HostGame(context: Context, val online: Boolean = false) : HostListener, TvView {
     private val appContext = context.applicationContext
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val transport: HostTransport =
         if (online) RoomHost(appContext, scope, this) else HostServer(appContext, scope, this)
     private val beeps = BeepLoop(appContext, scope)
 
-    var phase by mutableStateOf(HostPhase.PROFILE)
+    override var phase by mutableStateOf(HostPhase.PROFILE)
         private set
-    val players = mutableStateListOf<Player>()
-    val hiders = mutableStateListOf<Hider>()
-    var seekerName by mutableStateOf<String?>(null)
+    override val players = mutableStateListOf<Player>()
+    override val hiders = mutableStateListOf<Hider>()
+    override var seekerName by mutableStateOf<String?>(null)
         private set
-    var difficulty by mutableStateOf(Difficulty.NORMAL)
-    var timeLimitSec by mutableIntStateOf(180)
-    var remainingSec by mutableIntStateOf(0)
+    override var difficulty by mutableStateOf(Difficulty.NORMAL)
+    override var timeLimitSec by mutableIntStateOf(180)
+    override var remainingSec by mutableIntStateOf(0)
         private set
     /** Segundos que quedan para esconder los móviles. */
-    var hideRemainingSec by mutableIntStateOf(0)
+    override var hideRemainingSec by mutableIntStateOf(0)
         private set
     /** Segundos que faltan para que empiece la búsqueda. */
-    var countdownSec by mutableIntStateOf(0)
+    override var countdownSec by mutableIntStateOf(0)
         private set
-    var turnNumber by mutableIntStateOf(0)
+    override var turnNumber by mutableIntStateOf(0)
         private set
-    var turnResult by mutableStateOf("")
+    override var turnResult by mutableStateOf("")
         private set
     var serverError by mutableStateOf<String?>(null)
         private set
     val localIp: String? = if (online) null else findLocalIp()
     /** Código de la sala por internet (null mientras se crea, o si se juega por wifi). */
-    var roomCode by mutableStateOf<String?>(null)
+    override var roomCode by mutableStateOf<String?>(null)
         private set
 
     // Perfil del jugador que tiene el móvil anfitrión
@@ -105,6 +105,10 @@ class HostGame(context: Context, val online: Boolean = false) : HostListener {
 
     private val connections = mutableMapOf<String, Link>()
     private val namesByConnection = mutableMapOf<Link, String>()
+    /** Móviles que solo miran la partida (no juegan). */
+    private val spectators = mutableSetOf<Link>()
+    var spectatorCount by mutableIntStateOf(0)
+        private set
     private var timerJob: Job? = null
 
     init {
@@ -114,23 +118,34 @@ class HostGame(context: Context, val online: Boolean = false) : HostListener {
             while (isActive) {
                 delay(5_000)
                 connections.values.forEach { it.send(msg(Msg.PING)) }
+                spectators.forEach { it.send(msg(Msg.PING)) }
+            }
+        }
+        // Los espectadores reciben todo lo que se ve en la tele cada vez que cambia algo
+        scope.launch {
+            var lastStructure = ""
+            var lastClocks = emptyList<Int>()
+            while (isActive) {
+                delay(250)
+                if (spectators.isEmpty()) continue
+                val structure = structureJson()
+                val structureText = structure.toString()
+                val clocks = clocks()
+                if (structureText != lastStructure) {
+                    sendState(structure, clocks, tick = false)
+                } else if (clocks != lastClocks) {
+                    sendState(structure, clocks, tick = true)
+                }
+                lastStructure = structureText
+                lastClocks = clocks
             }
         }
     }
 
-    val seeker: Player? get() = players.firstOrNull { it.name == seekerName }
     val hostPlayer: Player? get() = players.firstOrNull { it.isHost }
-    val connectedCount: Int get() = players.count { it.connected }
     /** El siguiente en buscar: uno al azar de los conectados que aún no han buscado. */
     val nextSeeker: Player? get() = players.filter { it.connected && it.timeLeft == null }.minByOrNull { it.order }
-    val anyPlayed: Boolean get() = players.any { it.timeLeft != null }
     val canStartTurn: Boolean get() = nextSeeker != null && connectedCount >= 2
-
-    /** Clasificación: más tiempo sobrante primero; los que no han buscado, al final. */
-    val ranking: List<Player>
-        get() = players.sortedWith(compareByDescending<Player> { it.timeLeft ?: -1 })
-
-    fun player(name: String): Player? = players.firstOrNull { it.name == name }
 
     /** El móvil anfitrión esconde su móvil en este turno. */
     val hostHider: Hider? get() = hiders.firstOrNull { it.name == hostPlayer?.name }
@@ -421,6 +436,10 @@ class HostGame(context: Context, val online: Boolean = false) : HostListener {
     }
 
     private fun onHello(connection: Link, message: JSONObject) {
+        if (message.optBoolean("spectator")) {
+            onSpectatorHello(connection)
+            return
+        }
         val name = message.optString("name").trim().take(MAX_NAME_LENGTH)
         val look = Look.read(message)
         if (name.isEmpty()) {
@@ -448,6 +467,26 @@ class HostGame(context: Context, val online: Boolean = false) : HostListener {
         namesByConnection[connection] = finalName
         connection.send(msg(Msg.WELCOME))
         sendCurrentState(finalName)
+    }
+
+    /** Entra un móvil que solo mira la partida: recibe lo que se ve en la tele. */
+    private fun onSpectatorHello(link: Link) {
+        spectators += link
+        spectatorCount = spectators.size
+        link.send(msg(Msg.WELCOME))
+        sendState(structureJson(), clocks(), tick = false, only = link)
+    }
+
+    /**
+     * Manda a los espectadores todo lo que se ve en la tele. [tick]: solo han cambiado
+     * los relojes (por internet no se manda: el espectador cuenta los segundos solo).
+     */
+    private fun sendState(structure: JSONObject, clocks: List<Int>, tick: Boolean, only: Link? = null) {
+        val message = JSONObject(structure.toString())
+            .put("t", Msg.STATE)
+            .put("clocks", org.json.JSONArray(clocks))
+            .put("tick", tick)
+        if (only != null) only.send(message) else spectators.forEach { it.send(message) }
     }
 
     /** Pone al día a un jugador que acaba de entrar. */
@@ -500,6 +539,10 @@ class HostGame(context: Context, val online: Boolean = false) : HostListener {
     }
 
     override fun onClientClosed(link: Link) {
+        if (spectators.remove(link)) {
+            spectatorCount = spectators.size
+            return
+        }
         val name = namesByConnection.remove(link) ?: return
         if (connections[name] === link) connections.remove(name)
         val index = players.indexOfFirst { it.name == name }
@@ -533,6 +576,7 @@ class HostGame(context: Context, val online: Boolean = false) : HostListener {
         beeps.release()
         transport.stop()
         connections.values.toList().forEach { it.close() }
+        spectators.toList().forEach { it.close() }
         scope.cancel()
     }
 }

@@ -16,6 +16,7 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -29,7 +30,7 @@ import com.encuentraeltelefono.game.Outfit
 import com.encuentraeltelefono.net.Rooms
 
 @Composable
-fun HomeScreen(onHost: (online: Boolean) -> Unit, onPlayer: () -> Unit) {
+fun HomeScreen(onHost: (online: Boolean) -> Unit, onPlayer: () -> Unit, onSpectator: () -> Unit) {
     Column(
         modifier = Modifier
             .fillMaxSize()
@@ -87,6 +88,9 @@ fun HomeScreen(onHost: (online: Boolean) -> Unit, onPlayer: () -> Unit) {
             Button(onClick = { onHost(false) }, modifier = Modifier.fillMaxWidth().height(64.dp)) {
                 Text("Ser el anfitrión (la tele)", style = MaterialTheme.typography.titleMedium)
             }
+        }
+        TextButton(onClick = onSpectator, modifier = Modifier.fillMaxWidth()) {
+            Text("👀 Solo mirar (espectador)", style = MaterialTheme.typography.titleMedium)
         }
     }
 }

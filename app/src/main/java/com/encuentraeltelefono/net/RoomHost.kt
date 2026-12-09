@@ -154,6 +154,7 @@ class RoomHost(
                     Msg.HELLO,
                     "name" to (doc.getString("name") ?: ""),
                     *Look.read { doc.get(it) }.fields().toTypedArray(),
+                    "spectator" to (doc.getBoolean("spectator") ?: false),
                 ),
             )
         }

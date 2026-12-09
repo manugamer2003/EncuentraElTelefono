@@ -47,8 +47,12 @@ enum class PlayerPhase {
     SEEKER,
 }
 
-/** La partida vista desde el móvil de un jugador. */
-class PlayerGame(context: Context) {
+/**
+ * La partida vista desde el móvil de un jugador.
+ * Con [spectator] el móvil no juega: solo enseña lo que se ve en la tele ([tv]),
+ * por ejemplo para emitirlo al Chromecast mientras el móvil anfitrión está escondido.
+ */
+class PlayerGame(context: Context, val spectator: Boolean = false) {
     private val appContext = context.applicationContext
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
 
@@ -98,6 +102,17 @@ class PlayerGame(context: Context) {
         .createWifiLock(WifiManager.WIFI_MODE_FULL_LOW_LATENCY, "EncuentraElTelefono:wifi")
         .apply { setReferenceCounted(false) }
 
+    /** Lo que se ve en la tele (solo para el espectador). */
+    val tv = RemoteTv()
+
+    init {
+        // El espectador no necesita monigote: busca la partida directamente
+        if (spectator) lookForHost()
+    }
+
+    /** Nombre con el que se presenta este móvil al anfitrión (el espectador no tiene). */
+    private val helloName: String get() = if (spectator) "" else name
+
     // ---------- Perfil y conexión ----------
 
     /** Guarda el nombre y el monigote y busca la partida. Devuelve un error o null. */
@@ -144,7 +159,7 @@ class PlayerGame(context: Context) {
                 connection = newConnection
                 newConnection.start()
                 newConnection.send(
-                    msg(Msg.HELLO, "name" to name, *look.fields().toTypedArray())
+                    msg(Msg.HELLO, "name" to helloName, *look.fields().toTypedArray(), "spectator" to spectator)
                 )
                 wifiLock.acquire()
                 connectionLost = false
@@ -168,7 +183,7 @@ class PlayerGame(context: Context) {
         rejected = false
         roomCode = clean
         val client = RoomClient(
-            appContext, scope, clean, name, look,
+            appContext, scope, clean, helloName, look, spectator,
             onJoined = { joined ->
                 if (connection === joined) {
                     wifiLock.acquire()
@@ -177,11 +192,12 @@ class PlayerGame(context: Context) {
                     phase = PlayerPhase.WAITING
                 }
             },
-            onJoinFailed = { failed, reason ->
+            onJoinFailed = { failed, reason, retry ->
                 if (connection === failed) {
                     connection = null
                     error = reason
                     lookForHost()
+                    if (retry) retryAsSpectator()
                 }
             },
             onMessage = ::onMessage,
@@ -189,6 +205,18 @@ class PlayerGame(context: Context) {
         )
         connection = client
         client.start()
+    }
+
+    /**
+     * El espectador suele estar emitiendo a la tele sin nadie al lado: si se corta,
+     * vuelve a entrar solo en la misma sala (por wifi ya vuelve solo al encontrar al anfitrión).
+     */
+    private fun retryAsSpectator() {
+        if (!spectator || roomCode.isEmpty()) return
+        scope.launch {
+            delay(5_000)
+            if (connection == null && phase == PlayerPhase.LOOKING_FOR_HOST) reconnect()
+        }
     }
 
     /** Volver a conectar tras perder la conexión: a la misma sala, o buscando en la wifi. */
@@ -207,6 +235,10 @@ class PlayerGame(context: Context) {
         clockJob = scope.launch {
             while (isActive) {
                 delay(1_000)
+                if (spectator) {
+                    tv.tickClock()
+                    continue
+                }
                 when {
                     countdown > 0 -> countdown--
                     phase == PlayerPhase.SEEKER && seekStarted -> if (seekRemaining > 0) seekRemaining--
@@ -251,6 +283,12 @@ class PlayerGame(context: Context) {
 
     private fun onMessage(from: Link, message: JSONObject) {
         if (from !== connection) return
+        if (message.optString("t") == Msg.STATE) {
+            tv.update(message)
+            restartClock()
+            return
+        }
+        if (spectator) return
         when (message.optString("t")) {
             Msg.REJECT -> {
                 rejected = true
@@ -340,6 +378,7 @@ class PlayerGame(context: Context) {
                 stopBeeping()
                 error = "Se ha perdido la conexión con el anfitrión"
                 lookForHost()
+                retryAsSpectator()
             }
         }
     }

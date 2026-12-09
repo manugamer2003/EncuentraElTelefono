@@ -36,8 +36,11 @@ class RoomClient(
     val code: String,
     private val name: String,
     private val look: Look,
+    /** Solo mira la partida (no juega). */
+    private val spectator: Boolean,
     private val onJoined: (RoomClient) -> Unit,
-    private val onJoinFailed: (RoomClient, String) -> Unit,
+    /** Falló al entrar: el motivo, y si vale la pena volver a intentarlo (p. ej. sin internet). */
+    private val onJoinFailed: (RoomClient, String, Boolean) -> Unit,
     private val onMessage: (Link, JSONObject) -> Unit,
     private val onClosed: (Link) -> Unit,
 ) : Link {
@@ -59,7 +62,7 @@ class RoomClient(
                 val room = db.collection(ROOMS).document(code)
                 val snapshot = withTimeout(TIMEOUT_MS) { room.get().await() }
                 if (!snapshot.exists()) {
-                    fail("No hay ninguna sala con el código $code. Revisa el código que sale en la tele.")
+                    fail("No hay ninguna sala con el código $code. Revisa el código que sale en la tele.", retry = false)
                     return@launch
                 }
                 val myDoc = room.collection(PLAYERS).document(uid)
@@ -68,6 +71,7 @@ class RoomClient(
                         mapOf(
                             "name" to name,
                             *look.fields().toTypedArray(),
+                            "spectator" to spectator,
                             "sesion" to session,
                             "msgs" to emptyList<String>(),
                             "latido" to 0L,
@@ -115,11 +119,11 @@ class RoomClient(
         }
     }
 
-    private fun fail(reason: String) {
+    private fun fail(reason: String, retry: Boolean = true) {
         if (closed) return
         closed = true
         registrations.forEach { it.remove() }
-        onJoinFailed(this, reason)
+        onJoinFailed(this, reason, retry)
     }
 
     override fun send(message: JSONObject) {

@@ -46,6 +46,7 @@ import com.encuentraeltelefono.game.Difficulty
 import com.encuentraeltelefono.game.Hider
 import com.encuentraeltelefono.game.HostGame
 import com.encuentraeltelefono.game.HostPhase
+import com.encuentraeltelefono.game.TvView
 import com.encuentraeltelefono.game.formatTime
 
 /** Pantalla del anfitrión: es la que se ve en la tele con «Enviar pantalla». */
@@ -55,8 +56,61 @@ fun HostScreen(game: HostGame, onExit: () -> Unit) {
     when (game.phase) {
         HostPhase.PROFILE -> HostProfileScreen(game)
         HostPhase.LOBBY -> LobbyScreen(game)
-        HostPhase.HIDING, HostPhase.COUNTDOWN, HostPhase.SEARCHING, HostPhase.TURN_OVER -> TurnScreen(game)
-        HostPhase.GAME_OVER -> GameOverScreen(game)
+        HostPhase.HIDING, HostPhase.COUNTDOWN, HostPhase.SEARCHING, HostPhase.TURN_OVER -> TurnScreen(game, game)
+        HostPhase.GAME_OVER -> GameOverScreen(game, game)
+    }
+}
+
+/**
+ * Pantalla de un espectador: lo mismo que se ve en la tele, pero sin poder tocar nada.
+ * Sirve para emitirla al Chromecast desde un móvil que no se esconde.
+ */
+@Composable
+fun SpectatorTv(view: TvView) {
+    when (view.phase) {
+        HostPhase.PROFILE, HostPhase.LOBBY -> SpectatorLobby(view)
+        HostPhase.HIDING, HostPhase.COUNTDOWN, HostPhase.SEARCHING, HostPhase.TURN_OVER -> TurnScreen(view, null)
+        HostPhase.GAME_OVER -> GameOverScreen(view, null)
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun SpectatorLobby(view: TvView) {
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .safeDrawingPadding()
+            .verticalScroll(rememberScrollState())
+            .padding(20.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp),
+    ) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                "Encuentra el Teléfono",
+                style = MaterialTheme.typography.headlineMedium,
+                fontWeight = FontWeight.Bold,
+                modifier = Modifier.weight(1f),
+            )
+            CastButton()
+        }
+        view.roomCode?.let { RoomCodeCard(it, failed = false) }
+        InfoCard(
+            "👀 Modo espectador: este móvil enseña la partida (monigotes y tiempos) pero no juega.\n" +
+                "Pulsa «Ver en la tele» y ponlo en horizontal. El anfitrión empieza los turnos desde su móvil."
+        )
+        SectionTitle("Jugadores (${view.connectedCount})")
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            view.players.forEach { player ->
+                Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.width(96.dp)) {
+                    Monigote(player.look, if (player.connected) Pose.IDLE else Pose.OFFLINE, boxSize = 80.dp)
+                    Text(player.name, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    if (player.isHost) Text("📺 anfitrión", style = MaterialTheme.typography.bodySmall)
+                }
+            }
+        }
+        if (view.anyPlayed) Ranking(view.ranking)
+        Text("Esperando a que empiece el turno…", style = MaterialTheme.typography.titleMedium)
     }
 }
 
@@ -118,18 +172,27 @@ private fun LobbyScreen(game: HostGame) {
                 "Los demás jugadores abren la app, pulsan «Jugar», crean su monigote y escriben este código. " +
                     "No hace falta estar en la misma wifi: vale con datos móviles.\n\n" +
                     "Para ver la partida en la tele, pulsa «Ver en la tele» (este móvil sí tiene que estar " +
-                    "en la wifi del Chromecast)."
+                    "en la wifi del Chromecast). O que otro móvil entre como espectador con este código y emita él."
             )
         } else {
             InfoCard(
                 "Los demás jugadores abren la app en su móvil, pulsan «Jugar» y crean su monigote. Aparecerán aquí." +
                     (game.localIp?.let { "\nSi no aparecen, que escriban esta dirección: $it" } ?: "") +
-                    "\n\nPara ver la partida en la tele, pulsa «Ver en la tele»."
+                    "\n\nPara ver la partida en la tele, pulsa «Ver en la tele». O que otro móvil entre como " +
+                    "espectador y emita él: así este móvil se puede esconder tranquilo."
             )
         }
         game.serverError?.let { Text(it, color = MaterialTheme.colorScheme.error) }
         if (game.online && game.roomCode == null && game.serverError != null) {
             OutlinedButton(onClick = game::retryRoom) { Text("Reintentar") }
+        }
+
+        if (game.spectatorCount > 0) {
+            Text(
+                "👀 " + (if (game.spectatorCount == 1) "1 espectador" else "${game.spectatorCount} espectadores") +
+                    " mirando la partida",
+                style = MaterialTheme.typography.titleMedium,
+            )
         }
 
         SectionTitle("Jugadores (${game.connectedCount})")
@@ -205,27 +268,27 @@ private fun LobbyScreen(game: HostGame) {
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun TurnScreen(game: HostGame) {
-    val seeker = game.seeker
+private fun TurnScreen(view: TvView, host: HostGame?) {
+    val seeker = view.seeker
     var confirmFound by remember { mutableStateOf<String?>(null) }
     // ¿Este mismo móvil está escondido? Entonces se baja el brillo para que su luz no lo delate
     // (a la tele sigue llegando la imagen normal).
-    val hostHider = game.hostHider
+    val hostHider = host?.hostHider
     val hostHidden = hostHider != null && !hostHider.found &&
-        ((game.phase == HostPhase.HIDING && hostHider.ready) ||
-            game.phase == HostPhase.COUNTDOWN || game.phase == HostPhase.SEARCHING)
+        ((view.phase == HostPhase.HIDING && hostHider.ready) ||
+            view.phase == HostPhase.COUNTDOWN || view.phase == HostPhase.SEARCHING)
     if (hostHidden) DimScreen()
 
     BoxWithConstraints(Modifier.fillMaxSize().safeDrawingPadding().padding(16.dp)) {
         val landscape = maxWidth > maxHeight
         // Mientras se esconde hay más botones abajo: monigotes algo más pequeños
-        val compact = game.phase == HostPhase.HIDING || game.phase == HostPhase.COUNTDOWN
+        val compact = view.phase == HostPhase.HIDING || view.phase == HostPhase.COUNTDOWN
         val seekerSize = if (landscape) (maxHeight * (if (compact) 0.24f else 0.32f)) else 140.dp
         val hiderSize = if (landscape) (maxHeight * (if (compact) 0.18f else 0.22f)) else 88.dp
 
         Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             // ----- Parte de arriba: temporizador o aviso -----
-            TurnHeader(game, landscape)
+            TurnHeader(view, landscape)
 
             // ----- Escenario -----
             val stage: @Composable (Modifier) -> Unit = { modifier ->
@@ -234,9 +297,9 @@ private fun TurnScreen(game: HostGame) {
                     horizontalArrangement = Arrangement.spacedBy(16.dp, Alignment.CenterHorizontally),
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    game.hiders.forEach { hider ->
-                        HiderFigure(game, hider, hiderSize) {
-                            if (game.phase == HostPhase.SEARCHING && !hider.found) confirmFound = hider.name
+                    view.hiders.forEach { hider ->
+                        HiderFigure(view, hider, hiderSize) {
+                            if (host != null && view.phase == HostPhase.SEARCHING && !hider.found) confirmFound = hider.name
                         }
                     }
                 }
@@ -246,12 +309,20 @@ private fun TurnScreen(game: HostGame) {
                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
                         Monigote(
                             seeker.look,
-                            if (game.phase == HostPhase.SEARCHING) Pose.SEEKER else Pose.SEEKER_WAITING,
+                            when (view.phase) {
+                                HostPhase.SEARCHING -> Pose.SEEKER
+                                HostPhase.TURN_OVER -> Pose.IDLE
+                                else -> Pose.SEEKER_WAITING
+                            },
                             boxSize = seekerSize,
                         )
                         Text(seeker.name, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
                         Text(
-                            if (game.phase == HostPhase.SEARCHING) "busca" else "¡con los ojos cerrados!",
+                            when (view.phase) {
+                                HostPhase.SEARCHING -> "busca"
+                                HostPhase.TURN_OVER -> "ha buscado"
+                                else -> "¡con los ojos cerrados!"
+                            },
                             style = MaterialTheme.typography.titleMedium,
                         )
                     }
@@ -274,18 +345,18 @@ private fun TurnScreen(game: HostGame) {
             }
 
             // ----- Botones del anfitrión -----
-            TurnButtons(game)
+            if (host != null) TurnButtons(host)
         }
 
         // Este móvil está escondido y pitando: quien lo encuentre toca la pantalla
-        if (hostHidden && game.phase == HostPhase.SEARCHING) {
+        if (hostHidden && view.phase == HostPhase.SEARCHING) {
             Box(
                 Modifier
                     .fillMaxSize()
                     .clickable(
                         interactionSource = remember { MutableInteractionSource() },
                         indication = null,
-                        onClick = game::hostFound,
+                        onClick = { host?.hostFound() },
                     )
             )
         }
@@ -297,7 +368,7 @@ private fun TurnScreen(game: HostGame) {
             title = { Text("¿Marcar a $name como encontrado?") },
             text = { Text("Úsalo si su móvil se ha quedado sin conexión.") },
             confirmButton = {
-                TextButton(onClick = { game.markFound(name); confirmFound = null }) { Text("Encontrado") }
+                TextButton(onClick = { host?.markFound(name); confirmFound = null }) { Text("Encontrado") }
             },
             dismissButton = { TextButton(onClick = { confirmFound = null }) { Text("Cancelar") } },
         )
@@ -305,7 +376,7 @@ private fun TurnScreen(game: HostGame) {
 }
 
 @Composable
-private fun TurnHeader(game: HostGame, landscape: Boolean) {
+private fun TurnHeader(game: TvView, landscape: Boolean) {
     val seekerName = game.seekerName ?: ""
     when (game.phase) {
         HostPhase.HIDING -> {
@@ -411,7 +482,7 @@ private fun TurnHeader(game: HostGame, landscape: Boolean) {
 }
 
 @Composable
-private fun HiderFigure(game: HostGame, hider: Hider, size: androidx.compose.ui.unit.Dp, onClick: () -> Unit) {
+private fun HiderFigure(game: TvView, hider: Hider, size: androidx.compose.ui.unit.Dp, onClick: () -> Unit) {
     val player = game.player(hider.name) ?: return
     val (pose, status) = when (game.phase) {
         HostPhase.HIDING ->
@@ -487,8 +558,8 @@ private fun TurnButtons(game: HostGame) {
 // ------------------------------------------------------------------
 
 @Composable
-private fun GameOverScreen(game: HostGame) {
-    val ranking = game.ranking
+private fun GameOverScreen(view: TvView, host: HostGame?) {
+    val ranking = view.ranking
     val winner = ranking.firstOrNull { it.timeLeft != null }
     Column(
         modifier = Modifier
@@ -506,8 +577,10 @@ private fun GameOverScreen(game: HostGame) {
             Text("con ${formatTime(winner.timeLeft ?: 0)} de sobra", style = MaterialTheme.typography.titleLarge)
         }
         Ranking(ranking)
-        Button(onClick = game::newGame, modifier = Modifier.fillMaxWidth().height(56.dp)) {
-            Text("Jugar otra vez", style = MaterialTheme.typography.titleMedium)
+        if (host != null) {
+            Button(onClick = host::newGame, modifier = Modifier.fillMaxWidth().height(56.dp)) {
+                Text("Jugar otra vez", style = MaterialTheme.typography.titleMedium)
+            }
         }
     }
 }

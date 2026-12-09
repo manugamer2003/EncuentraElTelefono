@@ -28,6 +28,14 @@ casa. Los móviles pitan de vez en cuando y el que busca tiene que encontrarlos 
 Si un móvil escondido se queda sin conexión, en la tele se puede tocar su monigote para marcarlo
 como encontrado.
 
+### Modo espectador
+
+Un móvil que no juega puede pulsar **👀 Solo mirar (espectador)** en el inicio y entrar en la partida
+(por la misma wifi o con el código de la sala). Enseña lo mismo que la tele: los monigotes, los
+tiempos y la clasificación, pero sin botones. Sirve para emitirlo al Chromecast con «Ver en la tele»
+desde un móvil que no se esconde, así el móvil anfitrión puede jugar y esconderse tranquilo.
+Si se corta la conexión, el espectador vuelve a entrar solo en la sala.
+
 ### Dificultad
 
 | Dificultad | Pita cada | Volumen |

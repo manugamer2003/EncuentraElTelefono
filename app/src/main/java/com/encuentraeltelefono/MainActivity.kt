@@ -34,7 +34,7 @@ class MainActivity : ComponentActivity() {
 private fun App(vm: AppViewModel = viewModel()) {
     Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
         when (vm.mode) {
-            Mode.HOME -> HomeScreen(onHost = vm::becomeHost, onPlayer = vm::becomePlayer)
+            Mode.HOME -> HomeScreen(onHost = vm::becomeHost, onPlayer = vm::becomePlayer, onSpectator = vm::becomeSpectator)
             Mode.HOST -> vm.host?.let { HostScreen(it, onExit = vm::goHome) }
             Mode.PLAYER -> vm.player?.let { PlayerScreen(it, onExit = vm::goHome) }
         }

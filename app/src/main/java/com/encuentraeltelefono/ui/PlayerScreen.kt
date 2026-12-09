@@ -69,6 +69,12 @@ import kotlinx.coroutines.delay
 fun PlayerScreen(game: PlayerGame, onExit: () -> Unit) {
     ConfirmExitOnBack("Saldrás de la partida.", onExit)
 
+    // El espectador, una vez dentro, enseña lo mismo que la tele
+    if (game.spectator && game.phase == PlayerPhase.WAITING) {
+        SpectatorTv(game.tv)
+        return
+    }
+
     if (game.phase == PlayerPhase.SEARCHING || game.phase == PlayerPhase.HIDDEN_READY) {
         // Pantalla negra y con el brillo al mínimo para que la luz no lo delate
         DimScreen()
@@ -258,7 +264,16 @@ fun ColumnScope.ProfileEditor(
 
 @Composable
 private fun ColumnScope.LookingForHost(game: PlayerGame) {
-    Monigote(game.look, Pose.IDLE, boxSize = 96.dp)
+    if (game.spectator) {
+        Text("👀", fontSize = 64.sp)
+        Text("Modo espectador", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
+        Text(
+            "Este móvil no juega: enseña la partida para verla en la tele.",
+            textAlign = TextAlign.Center,
+        )
+    } else {
+        Monigote(game.look, Pose.IDLE, boxSize = 96.dp)
+    }
     game.error?.let { Text(it, color = MaterialTheme.colorScheme.error, textAlign = TextAlign.Center) }
 
     if (Rooms.isAvailable) {
@@ -307,7 +322,7 @@ private fun ColumnScope.LookingForHost(game: PlayerGame) {
         modifier = Modifier.fillMaxWidth(),
     )
     Button(onClick = { game.connectTo(ip.trim()) }, enabled = ip.isNotBlank()) { Text("Conectar") }
-    TextButton(onClick = game::editProfile) { Text("Cambiar nombre o monigote") }
+    if (!game.spectator) TextButton(onClick = game::editProfile) { Text("Cambiar nombre o monigote") }
 }
 
 // ------------------------------------------------------------------

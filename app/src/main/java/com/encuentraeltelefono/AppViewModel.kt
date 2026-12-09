@@ -32,6 +32,13 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         mode = Mode.PLAYER
     }
 
+    /** Un móvil que no juega: solo enseña la partida para verla en la tele. */
+    fun becomeSpectator() {
+        goHome()
+        player = PlayerGame(getApplication(), spectator = true)
+        mode = Mode.PLAYER
+    }
+
     fun goHome() {
         host?.close()
         player?.close()
