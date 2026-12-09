@@ -7,14 +7,19 @@ casa. Los móviles pitan de vez en cuando y el que busca tiene que encontrarlos 
 ## Cómo se juega
 
 1. Todos los móviles en la **misma wifi**.
-2. Un móvil pulsa **Ser el anfitrión (la tele)**. Se pone en horizontal y se ve en la tele con
-   «Enviar pantalla» al Chromecast. Ahí salen los monigotes, el temporizador y la clasificación.
-3. Cada jugador pulsa **Jugar** en su móvil, escribe su nombre y crea su monigote (color y complemento).
-4. En cada turno:
-   - El que busca cierra los ojos.
-   - Los demás esconden su móvil y pulsan «¡Ya está escondido!». Cuando todos están listos,
-     empieza la cuenta atrás y los móviles escondidos apagan la pantalla y empiezan a pitar.
-   - Al encontrar un móvil, se toca su pantalla y se pulsa «¡Me ha encontrado!».
+2. Un móvil pulsa **Ser el anfitrión (la tele)** y crea su monigote: **también juega**. Se pone en
+   horizontal y se ve en la tele con «Enviar pantalla» al Chromecast. Ahí salen los monigotes, el
+   temporizador y la clasificación.
+3. Los demás pulsan **Jugar** en su móvil, escriben su nombre y crean su monigote (color y complemento).
+4. En cada turno busca un jugador, elegido **al azar** entre los que aún no han buscado (el anfitrión
+   también puede tocarle). Todos los demás esconden su móvil, el de la tele incluido:
+   - El que busca cierra los ojos. Su móvil no se esconde.
+   - Los demás esconden su móvil y pulsan «¡Ya está escondido!» (en el móvil de la tele sale un botón
+     grande para eso). Cuando todos están listos, empieza la cuenta atrás y los móviles escondidos
+     bajan el brillo y empiezan a pitar. La tele se sigue viendo igual aunque el móvil anfitrión
+     esté escondido.
+   - Al encontrar un móvil, se toca su pantalla (en un jugador, después «¡Me ha encontrado!»; en el
+     móvil de la tele basta con tocarlo).
    - Si se encuentran todos, el que busca se apunta el tiempo que sobró. Si se acaba el tiempo,
      se apunta 0:00 y los móviles que faltan pitan sin parar hasta que se recuperan.
 5. Cuando todos han buscado una vez, la tele enseña quién ha ganado.

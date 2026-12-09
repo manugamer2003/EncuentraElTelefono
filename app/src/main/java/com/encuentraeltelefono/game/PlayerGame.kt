@@ -1,7 +1,6 @@
 package com.encuentraeltelefono.game
 
 import android.content.Context
-import android.media.AudioManager
 import android.net.wifi.WifiManager
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -14,17 +13,13 @@ import com.encuentraeltelefono.net.Msg
 import com.encuentraeltelefono.net.msg
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
 import java.net.InetSocketAddress
 import java.net.Socket
-import kotlin.random.Random
 
 enum class PlayerPhase {
     /** Elegir nombre y monigote. */
@@ -75,10 +70,7 @@ class PlayerGame(context: Context) {
     var error by mutableStateOf<String?>(null)
         private set
 
-    private val beeper = Beeper()
-    private val audio = appContext.getSystemService(AudioManager::class.java)
-    private var savedAlarmVolume: Int? = null
-    private var beepJob: Job? = null
+    private val beeps = BeepLoop(appContext, scope)
     private var connection: Connection? = null
     private var rejected = false
 
@@ -219,11 +211,7 @@ class PlayerGame(context: Context) {
                     ?: Difficulty.NORMAL
                 seekerName = message.optString("seeker")
                 phase = PlayerPhase.SEARCHING
-                startBeeping(
-                    difficulty.intervalMs,
-                    difficulty.volume,
-                    firstDelayMs = Random.nextLong(500, difficulty.intervalMs),
-                )
+                beeps.start(difficulty)
             }
             Msg.ACK_FOUND -> {
                 stopBeeping()
@@ -232,7 +220,7 @@ class PlayerGame(context: Context) {
             Msg.TIMEOUT -> {
                 if (phase == PlayerPhase.SEARCHING || phase == PlayerPhase.HIDDEN_READY) {
                     phase = PlayerPhase.RECOVER
-                    startBeeping(intervalMs = 1_000, volume = 1f, firstDelayMs = 0)
+                    beeps.startRecover()
                 }
             }
         }
@@ -261,47 +249,7 @@ class PlayerGame(context: Context) {
         }
     }
 
-    // ---------- Sonido ----------
-
-    private fun startBeeping(intervalMs: Long, volume: Float, firstDelayMs: Long) {
-        beepJob?.cancel()
-        raiseAlarmVolume()
-        beepJob = scope.launch {
-            delay(firstDelayMs)
-            while (isActive) {
-                beeper.beep(volume)
-                // Un poco de variación para que no suenen todos a la vez
-                val jitter = intervalMs / 5
-                delay(intervalMs + Random.nextLong(-jitter, jitter + 1))
-            }
-        }
-    }
-
-    private fun stopBeeping() {
-        beepJob?.cancel()
-        beepJob = null
-        restoreAlarmVolume()
-    }
-
-    /** Sube el volumen de alarma al máximo mientras juega; se restaura al terminar. */
-    private fun raiseAlarmVolume() {
-        if (savedAlarmVolume != null) return
-        try {
-            savedAlarmVolume = audio.getStreamVolume(AudioManager.STREAM_ALARM)
-            audio.setStreamVolume(AudioManager.STREAM_ALARM, audio.getStreamMaxVolume(AudioManager.STREAM_ALARM), 0)
-        } catch (_: SecurityException) {
-            // El modo "No molestar" puede impedirlo; se juega con el volumen actual
-        }
-    }
-
-    private fun restoreAlarmVolume() {
-        val saved = savedAlarmVolume ?: return
-        savedAlarmVolume = null
-        try {
-            audio.setStreamVolume(AudioManager.STREAM_ALARM, saved, 0)
-        } catch (_: SecurityException) {
-        }
-    }
+    private fun stopBeeping() = beeps.stop()
 
     fun close() {
         stopBeeping()
@@ -309,7 +257,7 @@ class PlayerGame(context: Context) {
         connection?.close()
         connection = null
         if (wifiLock.isHeld) wifiLock.release()
-        beeper.release()
+        beeps.release()
         scope.cancel()
     }
 }

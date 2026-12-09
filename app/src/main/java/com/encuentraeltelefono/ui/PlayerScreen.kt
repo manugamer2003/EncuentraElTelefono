@@ -50,6 +50,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.encuentraeltelefono.game.Hat
+import com.encuentraeltelefono.game.Look
 import com.encuentraeltelefono.game.MAX_NAME_LENGTH
 import com.encuentraeltelefono.game.PlayerGame
 import com.encuentraeltelefono.game.PlayerPhase
@@ -156,16 +157,43 @@ fun PlayerScreen(game: PlayerGame, onExit: () -> Unit) {
 
 @Composable
 private fun ColumnScope.ProfileContent(game: PlayerGame) {
+    ProfileEditor(
+        name = game.name,
+        onNameChange = { game.name = it },
+        look = game.look,
+        onLookChange = { game.look = it },
+        externalError = game.error,
+        buttonText = "Entrar en la partida",
+        onConfirm = game::confirmProfile,
+    )
+}
+
+/**
+ * Elegir nombre, color y complemento del monigote.
+ * [onConfirm] devuelve un mensaje de error o null si todo va bien.
+ */
+@Composable
+fun ColumnScope.ProfileEditor(
+    name: String,
+    onNameChange: (String) -> Unit,
+    look: Look,
+    onLookChange: (Look) -> Unit,
+    externalError: String?,
+    buttonText: String,
+    onConfirm: () -> String?,
+    intro: String? = null,
+) {
     var nameError by remember { mutableStateOf<String?>(null) }
-    val currentError = nameError ?: game.error
-    val confirm = { nameError = game.confirmProfile() }
+    val currentError = nameError ?: externalError
+    val confirm = { nameError = onConfirm() }
 
     Text("Tu monigote", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
-    Monigote(game.look, Pose.IDLE, boxSize = 160.dp)
+    intro?.let { Text(it, textAlign = TextAlign.Center) }
+    Monigote(look, Pose.IDLE, boxSize = 160.dp)
 
     OutlinedTextField(
-        value = game.name,
-        onValueChange = { game.name = it.take(MAX_NAME_LENGTH); nameError = null },
+        value = name,
+        onValueChange = { onNameChange(it.take(MAX_NAME_LENGTH)); nameError = null },
         label = { Text("Tu nombre") },
         singleLine = true,
         isError = currentError != null,
@@ -182,7 +210,7 @@ private fun ColumnScope.ProfileContent(game: PlayerGame) {
     SectionTitle("Color")
     Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
         MonigoteColors.forEachIndexed { index, color ->
-            val selected = game.look.colorIndex == index
+            val selected = look.colorIndex == index
             Box(
                 Modifier
                     .size(40.dp)
@@ -193,7 +221,7 @@ private fun ColumnScope.ProfileContent(game: PlayerGame) {
                         color = if (selected) MaterialTheme.colorScheme.onBackground else Color.Transparent,
                         shape = CircleShape,
                     )
-                    .clickable { game.look = game.look.copy(colorIndex = index) }
+                    .clickable { onLookChange(look.copy(colorIndex = index)) }
             )
         }
     }
@@ -202,15 +230,15 @@ private fun ColumnScope.ProfileContent(game: PlayerGame) {
     Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         Hat.entries.forEach { hat ->
             FilterChip(
-                selected = game.look.hat == hat,
-                onClick = { game.look = game.look.copy(hat = hat) },
+                selected = look.hat == hat,
+                onClick = { onLookChange(look.copy(hat = hat)) },
                 label = { Text(hat.label) },
             )
         }
     }
 
     Button(onClick = confirm, modifier = Modifier.fillMaxWidth().height(64.dp)) {
-        Text("Entrar en la partida", style = MaterialTheme.typography.titleLarge)
+        Text(buttonText, style = MaterialTheme.typography.titleLarge)
     }
 }
 

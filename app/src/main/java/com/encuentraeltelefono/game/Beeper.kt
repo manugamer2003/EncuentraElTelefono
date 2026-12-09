@@ -1,11 +1,19 @@
 package com.encuentraeltelefono.game
 
+import android.content.Context
 import android.media.AudioAttributes
 import android.media.AudioFormat
+import android.media.AudioManager
 import android.media.AudioTrack
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
 import kotlin.math.PI
 import kotlin.math.min
 import kotlin.math.sin
+import kotlin.random.Random
 
 /**
  * Genera el pitido del juego por código (no usa ningún archivo de sonido):
@@ -80,5 +88,69 @@ class Beeper {
         silence(0.05)
         sweep(2_100.0, 3_100.0, 0.14)
         return samples.toShortArray()
+    }
+}
+
+/**
+ * Hace pitar el móvil una y otra vez mientras está escondido.
+ * Sube el volumen de alarma al máximo mientras pita y lo deja como estaba al parar.
+ */
+class BeepLoop(context: Context, private val scope: CoroutineScope) {
+    private val beeper = Beeper()
+    private val audio = context.applicationContext.getSystemService(AudioManager::class.java)
+    private var savedAlarmVolume: Int? = null
+    private var job: Job? = null
+
+    val isBeeping: Boolean get() = job != null
+
+    fun start(intervalMs: Long, volume: Float, firstDelayMs: Long) {
+        job?.cancel()
+        raiseAlarmVolume()
+        job = scope.launch {
+            delay(firstDelayMs)
+            while (isActive) {
+                beeper.beep(volume)
+                // Un poco de variación para que no suenen todos a la vez
+                val jitter = intervalMs / 5
+                delay(intervalMs + Random.nextLong(-jitter, jitter + 1))
+            }
+        }
+    }
+
+    /** Pitido de la dificultad elegida, empezando en un momento al azar. */
+    fun start(difficulty: Difficulty) =
+        start(difficulty.intervalMs, difficulty.volume, firstDelayMs = Random.nextLong(500, difficulty.intervalMs))
+
+    /** Pitido fuerte y seguido para recuperar un móvil que nadie encontró. */
+    fun startRecover() = start(intervalMs = 1_000, volume = 1f, firstDelayMs = 0)
+
+    fun stop() {
+        job?.cancel()
+        job = null
+        restoreAlarmVolume()
+    }
+
+    fun release() {
+        stop()
+        beeper.release()
+    }
+
+    private fun raiseAlarmVolume() {
+        if (savedAlarmVolume != null) return
+        try {
+            savedAlarmVolume = audio.getStreamVolume(AudioManager.STREAM_ALARM)
+            audio.setStreamVolume(AudioManager.STREAM_ALARM, audio.getStreamMaxVolume(AudioManager.STREAM_ALARM), 0)
+        } catch (_: SecurityException) {
+            // El modo "No molestar" puede impedirlo; se juega con el volumen actual
+        }
+    }
+
+    private fun restoreAlarmVolume() {
+        val saved = savedAlarmVolume ?: return
+        savedAlarmVolume = null
+        try {
+            audio.setStreamVolume(AudioManager.STREAM_ALARM, saved, 0)
+        } catch (_: SecurityException) {
+        }
     }
 }

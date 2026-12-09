@@ -20,8 +20,9 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import org.json.JSONObject
+import kotlin.random.Random
 
-enum class HostPhase { LOBBY, HIDING, SEARCHING, TURN_OVER, GAME_OVER }
+enum class HostPhase { PROFILE, LOBBY, HIDING, SEARCHING, TURN_OVER, GAME_OVER }
 
 data class Player(
     val name: String,
@@ -29,6 +30,10 @@ data class Player(
     val connected: Boolean = true,
     /** Tiempo que le sobró en su turno de buscar; null si aún no ha buscado. */
     val timeLeft: Int? = null,
+    /** Es el móvil anfitrión (el que se ve en la tele). */
+    val isHost: Boolean = false,
+    /** Número al azar que decide el orden en que se busca. */
+    val order: Double = Random.nextDouble(),
 )
 
 /** Un jugador que esconde su móvil en el turno actual. */
@@ -42,14 +47,17 @@ data class Hider(
 
 /**
  * La partida, vista desde el móvil anfitrión (el que se ve en la tele).
- * En cada turno busca un jugador y los demás esconden su propio móvil.
+ * El anfitrión también juega: en cada turno busca un jugador elegido al azar
+ * y todos los demás, anfitrión incluido, esconden su propio móvil.
  * Gana quien termine su turno con más tiempo de sobra.
  */
 class HostGame(context: Context) : HostServer.Listener {
+    private val appContext = context.applicationContext
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
-    private val server = HostServer(context.applicationContext, scope, this)
+    private val server = HostServer(appContext, scope, this)
+    private val beeps = BeepLoop(appContext, scope)
 
-    var phase by mutableStateOf(HostPhase.LOBBY)
+    var phase by mutableStateOf(HostPhase.PROFILE)
         private set
     val players = mutableStateListOf<Player>()
     val hiders = mutableStateListOf<Hider>()
@@ -67,6 +75,13 @@ class HostGame(context: Context) : HostServer.Listener {
         private set
     val localIp: String? = findLocalIp()
 
+    // Perfil del jugador que tiene el móvil anfitrión
+    var hostName by mutableStateOf(ProfileStore.loadName(appContext))
+    var hostLook by mutableStateOf(ProfileStore.loadLook(appContext))
+    /** El móvil anfitrión no se encontró a tiempo y pita para recuperarlo. */
+    var hostRecovering by mutableStateOf(false)
+        private set
+
     private val connections = mutableMapOf<String, Connection>()
     private val namesByConnection = mutableMapOf<Connection, String>()
     private var timerJob: Job? = null
@@ -83,9 +98,10 @@ class HostGame(context: Context) : HostServer.Listener {
     }
 
     val seeker: Player? get() = players.firstOrNull { it.name == seekerName }
+    val hostPlayer: Player? get() = players.firstOrNull { it.isHost }
     val connectedCount: Int get() = players.count { it.connected }
-    /** El siguiente en buscar: el primero conectado que aún no ha buscado. */
-    val nextSeeker: Player? get() = players.firstOrNull { it.connected && it.timeLeft == null }
+    /** El siguiente en buscar: uno al azar de los conectados que aún no han buscado. */
+    val nextSeeker: Player? get() = players.filter { it.connected && it.timeLeft == null }.minByOrNull { it.order }
     val anyPlayed: Boolean get() = players.any { it.timeLeft != null }
     val canStartTurn: Boolean get() = nextSeeker != null && connectedCount >= 2
 
@@ -95,17 +111,45 @@ class HostGame(context: Context) : HostServer.Listener {
 
     fun player(name: String): Player? = players.firstOrNull { it.name == name }
 
+    /** El móvil anfitrión esconde su móvil en este turno. */
+    val hostHider: Hider? get() = hiders.firstOrNull { it.name == hostPlayer?.name }
+
+    // ---------- Perfil del anfitrión ----------
+
+    /** Guarda el nombre y el monigote del anfitrión y abre la sala. Devuelve un error o null. */
+    fun confirmHostProfile(): String? {
+        val clean = hostName.trim().take(MAX_NAME_LENGTH)
+        if (clean.isEmpty()) return "Escribe tu nombre"
+        if (players.any { !it.isHost && it.name.equals(clean, ignoreCase = true) }) {
+            return "Ya hay un jugador que se llama así. Usa otro nombre."
+        }
+        hostName = clean
+        ProfileStore.save(appContext, clean, hostLook)
+        players.removeAll { it.isHost }
+        players.add(0, Player(clean, hostLook, isHost = true))
+        phase = HostPhase.LOBBY
+        return null
+    }
+
+    /** Volver a elegir el monigote del anfitrión (solo antes de que haya jugado nadie). */
+    fun editHostProfile() {
+        if (phase != HostPhase.LOBBY || anyPlayed) return
+        players.removeAll { it.isHost }
+        phase = HostPhase.PROFILE
+    }
+
     // ---------- Sala ----------
 
     fun removePlayer(name: String) {
         if (phase != HostPhase.LOBBY) return
-        players.removeAll { it.name == name && !it.connected }
+        players.removeAll { it.name == name && !it.connected && !it.isHost }
     }
 
-    /** Borra los tiempos para jugar otra partida con los mismos jugadores. */
+    /** Borra los tiempos para jugar otra partida con los mismos jugadores (en otro orden). */
     fun newGame() {
         cancelTimer()
-        for (i in players.indices) players[i] = players[i].copy(timeLeft = null)
+        stopHostBeeping()
+        for (i in players.indices) players[i] = players[i].copy(timeLeft = null, order = Random.nextDouble())
         players.removeAll { !it.connected }
         hiders.clear()
         seekerName = null
@@ -116,6 +160,7 @@ class HostGame(context: Context) : HostServer.Listener {
 
     fun backToLobby() {
         cancelTimer()
+        stopHostBeeping()
         hiders.clear()
         seekerName = null
         phase = HostPhase.LOBBY
@@ -131,6 +176,7 @@ class HostGame(context: Context) : HostServer.Listener {
             return
         }
         val newSeeker = nextSeeker ?: return
+        stopHostBeeping()
         seekerName = newSeeker.name
         hiders.clear()
         hiders.addAll(players.filter { it.connected && it.name != newSeeker.name }.map { Hider(it.name) })
@@ -167,6 +213,21 @@ class HostGame(context: Context) : HostServer.Listener {
             }
             endTurn()
         }
+    }
+
+    /** El anfitrión ya ha escondido su móvil. */
+    fun hostReady() {
+        hostPlayer?.let { onReady(it.name) }
+    }
+
+    /** Han encontrado el móvil anfitrión (alguien ha tocado su pantalla). */
+    fun hostFound() {
+        hostPlayer?.let { markFound(it.name) }
+    }
+
+    /** Se acabó el tiempo y por fin han recuperado el móvil anfitrión. */
+    fun hostRecovered() {
+        hostPlayer?.let { markRecovered(it.name) }
     }
 
     /** Marca a un jugador como encontrado (desde su móvil o tocando su monigote en la tele). */
@@ -210,10 +271,12 @@ class HostGame(context: Context) : HostServer.Listener {
     fun markRecovered(name: String) {
         val index = hiders.indexOfFirst { it.name == name }
         if (index >= 0) hiders[index] = hiders[index].copy(recovered = true)
+        if (name == hostPlayer?.name) stopHostBeeping()
     }
 
     private fun finishGame() {
         cancelTimer()
+        stopHostBeeping()
         phase = HostPhase.GAME_OVER
         val winner = ranking.firstOrNull { it.timeLeft != null }
         broadcast(waitMsg(if (winner != null) "🏆 ¡Ha ganado ${winner.name}!" else "Fin de la partida"))
@@ -237,16 +300,40 @@ class HostGame(context: Context) : HostServer.Listener {
         )
     }
 
+    // ---------- El móvil anfitrión como jugador ----------
+
+    /**
+     * Lo que a los demás les llega por la red, al anfitrión le llega aquí.
+     * Solo le importa el sonido: todo lo demás ya se ve en su pantalla (la tele).
+     */
+    private fun onLocalMessage(message: JSONObject) {
+        when (message.optString("t")) {
+            Msg.SEARCH -> beeps.start(difficulty)
+            Msg.ACK_FOUND, Msg.HIDE -> stopHostBeeping()
+            Msg.TIMEOUT -> {
+                hostRecovering = true
+                beeps.startRecover()
+            }
+            Msg.WAIT -> if (!hostRecovering) stopHostBeeping()
+        }
+    }
+
+    private fun stopHostBeeping() {
+        hostRecovering = false
+        beeps.stop()
+    }
+
     // ---------- Red ----------
 
     private fun waitMsg(text: String) = msg(Msg.WAIT, "text" to text)
 
     private fun send(name: String, message: JSONObject) {
-        connections[name]?.send(message)
+        if (name == hostPlayer?.name) onLocalMessage(message) else connections[name]?.send(message)
     }
 
     private fun broadcast(message: JSONObject) {
         connections.values.forEach { it.send(message) }
+        if (hostPlayer != null) onLocalMessage(message)
     }
 
     override fun onClientConnected(connection: Connection) {
@@ -276,6 +363,7 @@ class HostGame(context: Context) : HostServer.Listener {
             return
         }
         val index = players.indexOfFirst { it.name.equals(name, ignoreCase = true) }
+        // El anfitrión siempre cuenta como conectado, así que nadie puede usar su nombre
         if (index >= 0 && players[index].connected) {
             connection.send(msg(Msg.REJECT, "reason" to "Ya hay alguien que se llama ${players[index].name}. Usa otro nombre."))
             connection.closeAfterSending()
@@ -299,7 +387,7 @@ class HostGame(context: Context) : HostServer.Listener {
     /** Pone al día a un jugador que acaba de entrar. */
     private fun sendCurrentState(name: String) {
         when (phase) {
-            HostPhase.LOBBY -> send(name, waitMsg("Esperando a que empiece la partida…"))
+            HostPhase.PROFILE, HostPhase.LOBBY -> send(name, waitMsg("Esperando a que empiece la partida…"))
             HostPhase.HIDING -> when {
                 name == seekerName -> send(name, msg(Msg.SEEK_PREPARE, "total" to hiders.size))
                 else -> {
@@ -351,6 +439,7 @@ class HostGame(context: Context) : HostServer.Listener {
 
     fun close() {
         cancelTimer()
+        beeps.release()
         server.stop()
         connections.values.toList().forEach { it.close() }
         scope.cancel()

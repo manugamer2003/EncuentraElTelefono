@@ -1,6 +1,8 @@
 package com.encuentraeltelefono.ui
 
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -18,6 +20,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
@@ -47,9 +50,38 @@ import com.encuentraeltelefono.game.formatTime
 fun HostScreen(game: HostGame, onExit: () -> Unit) {
     ConfirmExitOnBack("Se terminará la partida para todos.", onExit)
     when (game.phase) {
+        HostPhase.PROFILE -> HostProfileScreen(game)
         HostPhase.LOBBY -> LobbyScreen(game)
         HostPhase.HIDING, HostPhase.SEARCHING, HostPhase.TURN_OVER -> TurnScreen(game)
         HostPhase.GAME_OVER -> GameOverScreen(game)
+    }
+}
+
+// ------------------------------------------------------------------
+// El anfitrión también juega: primero elige su monigote
+// ------------------------------------------------------------------
+
+@Composable
+private fun HostProfileScreen(game: HostGame) {
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .safeDrawingPadding()
+            .verticalScroll(rememberScrollState())
+            .padding(24.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(16.dp),
+    ) {
+        ProfileEditor(
+            name = game.hostName,
+            onNameChange = { game.hostName = it },
+            look = game.hostLook,
+            onLookChange = { game.hostLook = it },
+            externalError = null,
+            buttonText = "Crear la partida",
+            onConfirm = game::confirmHostProfile,
+            intro = "Este móvil se verá en la tele, pero también juega: cuando no te toque buscar, ¡escóndelo como los demás!",
+        )
     }
 }
 
@@ -70,7 +102,7 @@ private fun LobbyScreen(game: HostGame) {
     ) {
         Text("Encuentra el Teléfono", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
         InfoCard(
-            "Cada jugador abre la app en su móvil, pulsa «Jugar» y crea su monigote. Aparecerán aquí." +
+            "Los demás jugadores abren la app en su móvil, pulsan «Jugar» y crean su monigote. Aparecerán aquí." +
                 (game.localIp?.let { "\nSi no aparecen, que escriban esta dirección: $it" } ?: "") +
                 "\n\nPara verlo en la tele: gira este móvil en horizontal, abre los ajustes rápidos, " +
                 "pulsa «Enviar pantalla» y elige vuestro Chromecast."
@@ -86,6 +118,10 @@ private fun LobbyScreen(game: HostGame) {
                 Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.width(96.dp)) {
                     Monigote(player.look, if (player.connected) Pose.IDLE else Pose.OFFLINE, boxSize = 80.dp)
                     Text(player.name, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    if (player.isHost) {
+                        Text("📺 este móvil", style = MaterialTheme.typography.bodySmall)
+                        if (!game.anyPlayed) TextButton(onClick = game::editHostProfile) { Text("Cambiar") }
+                    }
                     if (!player.connected) {
                         TextButton(onClick = { game.removePlayer(player.name) }) { Text("Quitar") }
                     }
@@ -124,7 +160,7 @@ private fun LobbyScreen(game: HostGame) {
                 when {
                     next == null -> "Empezar partida"
                     game.anyPlayed -> "Seguir · busca ${next.name}"
-                    else -> "¡Empezar! · busca ${next.name}"
+                    else -> "¡Empezar! · busca alguien al azar"
                 },
                 style = MaterialTheme.typography.titleMedium,
             )
@@ -149,6 +185,12 @@ private fun LobbyScreen(game: HostGame) {
 private fun TurnScreen(game: HostGame) {
     val seeker = game.seeker
     var confirmFound by remember { mutableStateOf<String?>(null) }
+    // ¿Este mismo móvil está escondido? Entonces se baja el brillo para que su luz no lo delate
+    // (a la tele sigue llegando la imagen normal).
+    val hostHider = game.hostHider
+    val hostHidden = hostHider != null && !hostHider.found &&
+        ((game.phase == HostPhase.HIDING && hostHider.ready) || game.phase == HostPhase.SEARCHING)
+    if (hostHidden) DimScreen()
 
     BoxWithConstraints(Modifier.fillMaxSize().safeDrawingPadding().padding(16.dp)) {
         val landscape = maxWidth > maxHeight
@@ -207,6 +249,19 @@ private fun TurnScreen(game: HostGame) {
 
             // ----- Botones del anfitrión -----
             TurnButtons(game)
+        }
+
+        // Este móvil está escondido y pitando: quien lo encuentre toca la pantalla
+        if (hostHidden && game.phase == HostPhase.SEARCHING) {
+            Box(
+                Modifier
+                    .fillMaxSize()
+                    .clickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null,
+                        onClick = game::hostFound,
+                    )
+            )
         }
     }
 
@@ -323,11 +378,32 @@ private fun HiderFigure(game: HostGame, hider: Hider, size: androidx.compose.ui.
 
 @Composable
 private fun TurnButtons(game: HostGame) {
+    val hostHider = game.hostHider
+    val hostName = game.hostPlayer?.name ?: ""
+    // Botones grandes para quien tiene el móvil anfitrión cuando le toca esconderlo
+    if (game.phase == HostPhase.HIDING && hostHider != null && !hostHider.ready) {
+        Button(
+            onClick = game::hostReady,
+            modifier = Modifier.fillMaxWidth().height(64.dp),
+            colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.tertiary),
+        ) {
+            Text("$hostName: ¡ya está escondido este móvil!", style = MaterialTheme.typography.titleMedium)
+        }
+    }
+    if (game.phase == HostPhase.TURN_OVER && game.hostRecovering) {
+        Button(
+            onClick = game::hostRecovered,
+            modifier = Modifier.fillMaxWidth().height(64.dp),
+            colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.tertiary),
+        ) {
+            Text("¡Recuperado el móvil de $hostName!", style = MaterialTheme.typography.titleMedium)
+        }
+    }
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
         when (game.phase) {
             HostPhase.HIDING -> {
                 OutlinedButton(onClick = game::cancelTurn, modifier = Modifier.weight(1f)) { Text("Cancelar turno") }
-                Button(onClick = game::startSearch, modifier = Modifier.weight(1f)) { Text("¡A buscar ya!") }
+                OutlinedButton(onClick = game::startSearch, modifier = Modifier.weight(1f)) { Text("¡A buscar ya!") }
             }
             HostPhase.SEARCHING -> {
                 OutlinedButton(onClick = game::cancelTurn, modifier = Modifier.weight(1f)) { Text("Cancelar turno") }
