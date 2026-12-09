@@ -1,0 +1,375 @@
+package com.encuentraeltelefono.ui
+
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.encuentraeltelefono.game.Difficulty
+import com.encuentraeltelefono.game.Hider
+import com.encuentraeltelefono.game.HostGame
+import com.encuentraeltelefono.game.HostPhase
+import com.encuentraeltelefono.game.formatTime
+
+/** Pantalla del anfitrión: es la que se ve en la tele con «Enviar pantalla». */
+@Composable
+fun HostScreen(game: HostGame, onExit: () -> Unit) {
+    ConfirmExitOnBack("Se terminará la partida para todos.", onExit)
+    when (game.phase) {
+        HostPhase.LOBBY -> LobbyScreen(game)
+        HostPhase.HIDING, HostPhase.SEARCHING, HostPhase.TURN_OVER -> TurnScreen(game)
+        HostPhase.GAME_OVER -> GameOverScreen(game)
+    }
+}
+
+// ------------------------------------------------------------------
+// Sala de espera
+// ------------------------------------------------------------------
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun LobbyScreen(game: HostGame) {
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .safeDrawingPadding()
+            .verticalScroll(rememberScrollState())
+            .padding(20.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp),
+    ) {
+        Text("Encuentra el Teléfono", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
+        InfoCard(
+            "Cada jugador abre la app en su móvil, pulsa «Jugar» y crea su monigote. Aparecerán aquí." +
+                (game.localIp?.let { "\nSi no aparecen, que escriban esta dirección: $it" } ?: "") +
+                "\n\nPara verlo en la tele: gira este móvil en horizontal, abre los ajustes rápidos, " +
+                "pulsa «Enviar pantalla» y elige vuestro Chromecast."
+        )
+        game.serverError?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+
+        SectionTitle("Jugadores (${game.connectedCount})")
+        if (game.players.isEmpty()) {
+            Text("Todavía no ha entrado nadie…")
+        }
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            game.players.forEach { player ->
+                Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.width(96.dp)) {
+                    Monigote(player.look, if (player.connected) Pose.IDLE else Pose.OFFLINE, boxSize = 80.dp)
+                    Text(player.name, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    if (!player.connected) {
+                        TextButton(onClick = { game.removePlayer(player.name) }) { Text("Quitar") }
+                    }
+                }
+            }
+        }
+
+        SectionTitle("Dificultad del sonido")
+        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Difficulty.entries.forEach { d ->
+                FilterChip(selected = game.difficulty == d, onClick = { game.difficulty = d }, label = { Text(d.label) })
+            }
+        }
+        Text(game.difficulty.description, style = MaterialTheme.typography.bodySmall)
+
+        SectionTitle("Tiempo de cada turno")
+        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            listOf(60, 120, 180, 300).forEach { seconds ->
+                FilterChip(
+                    selected = game.timeLimitSec == seconds,
+                    onClick = { game.timeLimitSec = seconds },
+                    label = { Text("${seconds / 60} min") },
+                )
+            }
+        }
+
+        if (game.anyPlayed) Ranking(game.ranking)
+
+        val next = game.nextSeeker
+        Button(
+            onClick = game::startTurn,
+            enabled = game.canStartTurn,
+            modifier = Modifier.fillMaxWidth().height(56.dp),
+        ) {
+            Text(
+                when {
+                    next == null -> "Empezar partida"
+                    game.anyPlayed -> "Seguir · busca ${next.name}"
+                    else -> "¡Empezar! · busca ${next.name}"
+                },
+                style = MaterialTheme.typography.titleMedium,
+            )
+        }
+        if (game.connectedCount < 2) {
+            Text("Hacen falta al menos 2 jugadores conectados.", style = MaterialTheme.typography.bodySmall)
+        }
+        if (game.anyPlayed) {
+            OutlinedButton(onClick = game::newGame, modifier = Modifier.fillMaxWidth()) {
+                Text("Empezar de cero")
+            }
+        }
+    }
+}
+
+// ------------------------------------------------------------------
+// Turno: el escenario con los monigotes y el temporizador
+// ------------------------------------------------------------------
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun TurnScreen(game: HostGame) {
+    val seeker = game.seeker
+    var confirmFound by remember { mutableStateOf<String?>(null) }
+
+    BoxWithConstraints(Modifier.fillMaxSize().safeDrawingPadding().padding(16.dp)) {
+        val landscape = maxWidth > maxHeight
+        val seekerSize = if (landscape) (maxHeight * 0.32f) else 140.dp
+        val hiderSize = if (landscape) (maxHeight * 0.22f) else 88.dp
+
+        Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            // ----- Parte de arriba: temporizador o aviso -----
+            TurnHeader(game, landscape)
+
+            // ----- Escenario -----
+            val stage: @Composable (Modifier) -> Unit = { modifier ->
+                FlowRow(
+                    modifier = modifier,
+                    horizontalArrangement = Arrangement.spacedBy(16.dp, Alignment.CenterHorizontally),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    game.hiders.forEach { hider ->
+                        HiderFigure(game, hider, hiderSize) {
+                            if (game.phase == HostPhase.SEARCHING && !hider.found) confirmFound = hider.name
+                        }
+                    }
+                }
+            }
+            val seekerFigure: @Composable () -> Unit = {
+                if (seeker != null) {
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        Monigote(
+                            seeker.look,
+                            if (game.phase == HostPhase.HIDING) Pose.SEEKER_WAITING else Pose.SEEKER,
+                            boxSize = seekerSize,
+                        )
+                        Text(seeker.name, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
+                        Text(
+                            if (game.phase == HostPhase.HIDING) "¡con los ojos cerrados!" else "busca",
+                            style = MaterialTheme.typography.titleMedium,
+                        )
+                    }
+                }
+            }
+            if (landscape) {
+                Row(Modifier.weight(1f).fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(0.35f), horizontalAlignment = Alignment.CenterHorizontally) { seekerFigure() }
+                    stage(Modifier.weight(0.65f).verticalScroll(rememberScrollState()))
+                }
+            } else {
+                Column(
+                    Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(16.dp),
+                ) {
+                    seekerFigure()
+                    stage(Modifier.fillMaxWidth())
+                }
+            }
+
+            // ----- Botones del anfitrión -----
+            TurnButtons(game)
+        }
+    }
+
+    confirmFound?.let { name ->
+        AlertDialog(
+            onDismissRequest = { confirmFound = null },
+            title = { Text("¿Marcar a $name como encontrado?") },
+            text = { Text("Úsalo si su móvil se ha quedado sin conexión.") },
+            confirmButton = {
+                TextButton(onClick = { game.markFound(name); confirmFound = null }) { Text("Encontrado") }
+            },
+            dismissButton = { TextButton(onClick = { confirmFound = null }) { Text("Cancelar") } },
+        )
+    }
+}
+
+@Composable
+private fun TurnHeader(game: HostGame, landscape: Boolean) {
+    val seekerName = game.seekerName ?: ""
+    when (game.phase) {
+        HostPhase.HIDING -> {
+            val ready = game.hiders.count { it.ready }
+            Text(
+                "Turno ${game.turnNumber} · ¡$seekerName, cierra los ojos!",
+                style = MaterialTheme.typography.headlineMedium,
+                fontWeight = FontWeight.Bold,
+                textAlign = TextAlign.Center,
+                modifier = Modifier.fillMaxWidth(),
+            )
+            Text(
+                "Los demás: esconded vuestro móvil y pulsad «¡Ya está escondido!»  ($ready de ${game.hiders.size} listos)",
+                style = MaterialTheme.typography.titleMedium,
+                textAlign = TextAlign.Center,
+                modifier = Modifier.fillMaxWidth(),
+            )
+        }
+        HostPhase.SEARCHING -> {
+            val found = game.hiders.count { it.found }
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    "Encontrados\n$found de ${game.hiders.size}",
+                    style = MaterialTheme.typography.titleLarge,
+                    modifier = Modifier.weight(1f),
+                )
+                Text(
+                    formatTime(game.remainingSec),
+                    fontSize = if (landscape) 72.sp else 60.sp,
+                    fontWeight = FontWeight.Black,
+                    color = if (game.remainingSec <= 15) MaterialTheme.colorScheme.error
+                    else MaterialTheme.colorScheme.onBackground,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.weight(1.4f),
+                )
+                Text(
+                    "Turno ${game.turnNumber}",
+                    style = MaterialTheme.typography.titleLarge,
+                    textAlign = TextAlign.End,
+                    modifier = Modifier.weight(1f),
+                )
+            }
+            LinearProgressIndicator(
+                progress = { game.remainingSec.toFloat() / game.timeLimitSec },
+                modifier = Modifier.fillMaxWidth().height(10.dp),
+            )
+        }
+        HostPhase.TURN_OVER -> {
+            Text(
+                game.turnResult,
+                style = MaterialTheme.typography.headlineSmall,
+                fontWeight = FontWeight.Bold,
+                textAlign = TextAlign.Center,
+                modifier = Modifier.fillMaxWidth(),
+            )
+            val stillBeeping = game.hiders.filter { !it.found && !it.recovered }
+            if (stillBeeping.isNotEmpty()) {
+                Text(
+                    "Siguen pitando para que los encontréis: ${stillBeeping.joinToString { it.name }}",
+                    style = MaterialTheme.typography.titleMedium,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
+        }
+        else -> Unit
+    }
+}
+
+@Composable
+private fun HiderFigure(game: HostGame, hider: Hider, size: androidx.compose.ui.unit.Dp, onClick: () -> Unit) {
+    val player = game.player(hider.name) ?: return
+    val (pose, status) = when (game.phase) {
+        HostPhase.HIDING ->
+            if (hider.ready) Pose.READY to "¡escondido!" else Pose.IDLE to "escondiendo…"
+        HostPhase.SEARCHING -> when {
+            hider.found -> Pose.FOUND to "¡pillado! ${formatTime(hider.foundAtSec ?: 0)}"
+            !player.connected -> Pose.HIDDEN to "sin conexión"
+            else -> Pose.HIDDEN to "🔊"
+        }
+        else -> when {
+            hider.found -> Pose.FOUND to "encontrado"
+            hider.recovered -> Pose.IDLE to "recuperado"
+            else -> Pose.HIDDEN to "¡sin encontrar!"
+        }
+    }
+    Column(
+        horizontalAlignment = Alignment.CenterHorizontally,
+        modifier = Modifier.width(size + 24.dp).clickable(onClick = onClick),
+    ) {
+        Monigote(player.look, pose, boxSize = size)
+        Text(player.name, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Text(status, style = MaterialTheme.typography.bodyMedium, textAlign = TextAlign.Center)
+    }
+}
+
+@Composable
+private fun TurnButtons(game: HostGame) {
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        when (game.phase) {
+            HostPhase.HIDING -> {
+                OutlinedButton(onClick = game::cancelTurn, modifier = Modifier.weight(1f)) { Text("Cancelar turno") }
+                Button(onClick = game::startSearch, modifier = Modifier.weight(1f)) { Text("¡A buscar ya!") }
+            }
+            HostPhase.SEARCHING -> {
+                OutlinedButton(onClick = game::cancelTurn, modifier = Modifier.weight(1f)) { Text("Cancelar turno") }
+            }
+            HostPhase.TURN_OVER -> {
+                OutlinedButton(onClick = game::backToLobby, modifier = Modifier.weight(1f)) { Text("Ver la sala") }
+                val next = game.nextSeeker
+                Button(onClick = game::nextTurn, modifier = Modifier.weight(1f)) {
+                    Text(if (next != null) "Siguiente · busca ${next.name}" else "¡Ver quién gana!")
+                }
+            }
+            else -> Unit
+        }
+    }
+}
+
+// ------------------------------------------------------------------
+// Final: quién ha ganado
+// ------------------------------------------------------------------
+
+@Composable
+private fun GameOverScreen(game: HostGame) {
+    val ranking = game.ranking
+    val winner = ranking.firstOrNull { it.timeLeft != null }
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .safeDrawingPadding()
+            .verticalScroll(rememberScrollState())
+            .padding(20.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Text("🏆 ¡Fin de la partida!", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
+        if (winner != null) {
+            Monigote(winner.look, Pose.FOUND, boxSize = 160.dp)
+            Text("¡Gana ${winner.name}!", style = MaterialTheme.typography.displaySmall, fontWeight = FontWeight.Black)
+            Text("con ${formatTime(winner.timeLeft ?: 0)} de sobra", style = MaterialTheme.typography.titleLarge)
+        }
+        Ranking(ranking)
+        Button(onClick = game::newGame, modifier = Modifier.fillMaxWidth().height(56.dp)) {
+            Text("Jugar otra vez", style = MaterialTheme.typography.titleMedium)
+        }
+    }
+}

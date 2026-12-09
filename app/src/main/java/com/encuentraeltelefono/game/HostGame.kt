@@ -1,0 +1,358 @@
+package com.encuentraeltelefono.game
+
+import android.content.Context
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import com.encuentraeltelefono.net.Connection
+import com.encuentraeltelefono.net.HostServer
+import com.encuentraeltelefono.net.Msg
+import com.encuentraeltelefono.net.findLocalIp
+import com.encuentraeltelefono.net.msg
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
+import org.json.JSONObject
+
+enum class HostPhase { LOBBY, HIDING, SEARCHING, TURN_OVER, GAME_OVER }
+
+data class Player(
+    val name: String,
+    val look: Look,
+    val connected: Boolean = true,
+    /** Tiempo que le sobró en su turno de buscar; null si aún no ha buscado. */
+    val timeLeft: Int? = null,
+)
+
+/** Un jugador que esconde su móvil en el turno actual. */
+data class Hider(
+    val name: String,
+    val ready: Boolean = false,
+    val found: Boolean = false,
+    val foundAtSec: Int? = null,
+    val recovered: Boolean = false,
+)
+
+/**
+ * La partida, vista desde el móvil anfitrión (el que se ve en la tele).
+ * En cada turno busca un jugador y los demás esconden su propio móvil.
+ * Gana quien termine su turno con más tiempo de sobra.
+ */
+class HostGame(context: Context) : HostServer.Listener {
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private val server = HostServer(context.applicationContext, scope, this)
+
+    var phase by mutableStateOf(HostPhase.LOBBY)
+        private set
+    val players = mutableStateListOf<Player>()
+    val hiders = mutableStateListOf<Hider>()
+    var seekerName by mutableStateOf<String?>(null)
+        private set
+    var difficulty by mutableStateOf(Difficulty.NORMAL)
+    var timeLimitSec by mutableIntStateOf(180)
+    var remainingSec by mutableIntStateOf(0)
+        private set
+    var turnNumber by mutableIntStateOf(0)
+        private set
+    var turnResult by mutableStateOf("")
+        private set
+    var serverError by mutableStateOf<String?>(null)
+        private set
+    val localIp: String? = findLocalIp()
+
+    private val connections = mutableMapOf<String, Connection>()
+    private val namesByConnection = mutableMapOf<Connection, String>()
+    private var timerJob: Job? = null
+
+    init {
+        server.start()
+        // Mensaje periódico para detectar móviles que se han desconectado
+        scope.launch {
+            while (isActive) {
+                delay(5_000)
+                connections.values.forEach { it.send(msg(Msg.PING)) }
+            }
+        }
+    }
+
+    val seeker: Player? get() = players.firstOrNull { it.name == seekerName }
+    val connectedCount: Int get() = players.count { it.connected }
+    /** El siguiente en buscar: el primero conectado que aún no ha buscado. */
+    val nextSeeker: Player? get() = players.firstOrNull { it.connected && it.timeLeft == null }
+    val anyPlayed: Boolean get() = players.any { it.timeLeft != null }
+    val canStartTurn: Boolean get() = nextSeeker != null && connectedCount >= 2
+
+    /** Clasificación: más tiempo sobrante primero; los que no han buscado, al final. */
+    val ranking: List<Player>
+        get() = players.sortedWith(compareByDescending<Player> { it.timeLeft ?: -1 })
+
+    fun player(name: String): Player? = players.firstOrNull { it.name == name }
+
+    // ---------- Sala ----------
+
+    fun removePlayer(name: String) {
+        if (phase != HostPhase.LOBBY) return
+        players.removeAll { it.name == name && !it.connected }
+    }
+
+    /** Borra los tiempos para jugar otra partida con los mismos jugadores. */
+    fun newGame() {
+        cancelTimer()
+        for (i in players.indices) players[i] = players[i].copy(timeLeft = null)
+        players.removeAll { !it.connected }
+        hiders.clear()
+        seekerName = null
+        turnNumber = 0
+        phase = HostPhase.LOBBY
+        broadcast(waitMsg("Esperando a que empiece la partida…"))
+    }
+
+    fun backToLobby() {
+        cancelTimer()
+        hiders.clear()
+        seekerName = null
+        phase = HostPhase.LOBBY
+        broadcast(waitMsg("Esperando a que siga la partida…"))
+    }
+
+    // ---------- Turnos ----------
+
+    /** Empieza el turno del siguiente jugador que busca. Los demás esconden su móvil. */
+    fun startTurn() {
+        if (!canStartTurn) {
+            if (nextSeeker == null && anyPlayed) finishGame()
+            return
+        }
+        val newSeeker = nextSeeker ?: return
+        seekerName = newSeeker.name
+        hiders.clear()
+        hiders.addAll(players.filter { it.connected && it.name != newSeeker.name }.map { Hider(it.name) })
+        turnNumber++
+        phase = HostPhase.HIDING
+        hiders.forEach { send(it.name, msg(Msg.HIDE, "seeker" to newSeeker.name)) }
+        send(newSeeker.name, msg(Msg.SEEK_PREPARE, "total" to hiders.size))
+    }
+
+    /** Pasa al siguiente turno, o al final si ya han buscado todos. */
+    fun nextTurn() {
+        if (nextSeeker == null) finishGame() else startTurn()
+    }
+
+    /** Empieza la búsqueda: los móviles escondidos empiezan a pitar. */
+    fun startSearch() {
+        if (phase != HostPhase.HIDING) return
+        hiders.removeAll { player(it.name)?.connected != true }
+        if (hiders.isEmpty()) {
+            backToLobby()
+            return
+        }
+        remainingSec = timeLimitSec
+        phase = HostPhase.SEARCHING
+        hiders.forEach {
+            send(it.name, msg(Msg.SEARCH, "diff" to difficulty.name, "seeker" to (seekerName ?: "")))
+        }
+        sendSeekStatus()
+        timerJob = scope.launch {
+            while (remainingSec > 0) {
+                delay(1_000)
+                remainingSec--
+                sendSeekStatus()
+            }
+            endTurn()
+        }
+    }
+
+    /** Marca a un jugador como encontrado (desde su móvil o tocando su monigote en la tele). */
+    fun markFound(name: String) {
+        if (phase != HostPhase.SEARCHING) return
+        val index = hiders.indexOfFirst { it.name == name }
+        if (index < 0 || hiders[index].found) return
+        hiders[index] = hiders[index].copy(found = true, foundAtSec = timeLimitSec - remainingSec)
+        send(name, msg(Msg.ACK_FOUND))
+        sendSeekStatus()
+        if (hiders.all { it.found }) endTurn()
+    }
+
+    fun cancelTurn() {
+        // El que buscaba no se apunta tiempo: le volverá a tocar
+        backToLobby()
+    }
+
+    private fun endTurn() {
+        if (phase != HostPhase.SEARCHING) return
+        cancelTimer()
+        val name = seekerName ?: return
+        val allFound = hiders.all { it.found }
+        val left = if (allFound) remainingSec else 0
+        val index = players.indexOfFirst { it.name == name }
+        if (index >= 0) players[index] = players[index].copy(timeLeft = left)
+
+        val unfound = hiders.filter { !it.found }
+        turnResult = if (allFound) {
+            "¡$name los ha encontrado a todos con ${formatTime(left)} de sobra!"
+        } else {
+            "¡Se acabó el tiempo! A $name le faltó encontrar a ${unfound.joinToString { it.name }}."
+        }
+        phase = HostPhase.TURN_OVER
+        // Los que no se encontraron siguen pitando para poder recuperarlos
+        unfound.forEach { send(it.name, msg(Msg.TIMEOUT)) }
+        players.filter { p -> unfound.none { it.name == p.name } }
+            .forEach { send(it.name, waitMsg("$turnResult\n¡Mirad la tele!")) }
+    }
+
+    fun markRecovered(name: String) {
+        val index = hiders.indexOfFirst { it.name == name }
+        if (index >= 0) hiders[index] = hiders[index].copy(recovered = true)
+    }
+
+    private fun finishGame() {
+        cancelTimer()
+        phase = HostPhase.GAME_OVER
+        val winner = ranking.firstOrNull { it.timeLeft != null }
+        broadcast(waitMsg(if (winner != null) "🏆 ¡Ha ganado ${winner.name}!" else "Fin de la partida"))
+    }
+
+    private fun cancelTimer() {
+        timerJob?.cancel()
+        timerJob = null
+    }
+
+    private fun sendSeekStatus() {
+        val name = seekerName ?: return
+        send(
+            name,
+            msg(
+                Msg.SEEK_STATUS,
+                "remaining" to remainingSec,
+                "found" to hiders.count { it.found },
+                "total" to hiders.size,
+            ),
+        )
+    }
+
+    // ---------- Red ----------
+
+    private fun waitMsg(text: String) = msg(Msg.WAIT, "text" to text)
+
+    private fun send(name: String, message: JSONObject) {
+        connections[name]?.send(message)
+    }
+
+    private fun broadcast(message: JSONObject) {
+        connections.values.forEach { it.send(message) }
+    }
+
+    override fun onClientConnected(connection: Connection) {
+        // Esperamos a su mensaje HELLO con el nombre y el monigote
+    }
+
+    override fun onMessage(connection: Connection, message: JSONObject) {
+        if (message.optString("t") == Msg.HELLO) {
+            onHello(connection, message)
+            return
+        }
+        val name = namesByConnection[connection] ?: return
+        when (message.optString("t")) {
+            Msg.READY -> onReady(name)
+            Msg.FOUND -> markFound(name)
+            Msg.RECOVERED -> markRecovered(name)
+        }
+    }
+
+    private fun onHello(connection: Connection, message: JSONObject) {
+        val name = message.optString("name").trim().take(MAX_NAME_LENGTH)
+        val hat = Hat.entries.firstOrNull { it.name == message.optString("hat") } ?: Hat.NADA
+        val look = Look(message.optInt("color"), hat)
+        if (name.isEmpty()) {
+            connection.send(msg(Msg.REJECT, "reason" to "Escribe tu nombre"))
+            connection.closeAfterSending()
+            return
+        }
+        val index = players.indexOfFirst { it.name.equals(name, ignoreCase = true) }
+        if (index >= 0 && players[index].connected) {
+            connection.send(msg(Msg.REJECT, "reason" to "Ya hay alguien que se llama ${players[index].name}. Usa otro nombre."))
+            connection.closeAfterSending()
+            return
+        }
+        val finalName: String
+        if (index >= 0) {
+            // Vuelve un jugador que se había desconectado: conserva su tiempo
+            finalName = players[index].name
+            players[index] = players[index].copy(look = look, connected = true)
+        } else {
+            finalName = name
+            players.add(Player(name, look))
+        }
+        connections[finalName] = connection
+        namesByConnection[connection] = finalName
+        connection.send(msg(Msg.WELCOME))
+        sendCurrentState(finalName)
+    }
+
+    /** Pone al día a un jugador que acaba de entrar. */
+    private fun sendCurrentState(name: String) {
+        when (phase) {
+            HostPhase.LOBBY -> send(name, waitMsg("Esperando a que empiece la partida…"))
+            HostPhase.HIDING -> when {
+                name == seekerName -> send(name, msg(Msg.SEEK_PREPARE, "total" to hiders.size))
+                else -> {
+                    // Aún le da tiempo a esconder su móvil en este turno
+                    val index = hiders.indexOfFirst { it.name == name }
+                    if (index >= 0) hiders[index] = Hider(name) else hiders.add(Hider(name))
+                    send(name, msg(Msg.HIDE, "seeker" to (seekerName ?: "")))
+                    send(seekerName ?: "", msg(Msg.SEEK_PREPARE, "total" to hiders.size))
+                }
+            }
+            HostPhase.SEARCHING -> {
+                if (name == seekerName) {
+                    send(name, msg(Msg.SEEK_PREPARE, "total" to hiders.size))
+                    sendSeekStatus()
+                } else {
+                    send(name, waitMsg("Hay un turno en marcha. ¡Jugarás en el siguiente!"))
+                }
+            }
+            HostPhase.TURN_OVER -> send(name, waitMsg("$turnResult\n¡Mirad la tele!"))
+            HostPhase.GAME_OVER -> send(name, waitMsg("Fin de la partida. ¡Mirad la tele!"))
+        }
+    }
+
+    private fun onReady(name: String) {
+        if (phase != HostPhase.HIDING) return
+        val index = hiders.indexOfFirst { it.name == name }
+        if (index < 0) return
+        hiders[index] = hiders[index].copy(ready = true)
+        // Cuando todos han escondido su móvil, empieza la búsqueda sola
+        if (hiders.all { it.ready || player(it.name)?.connected != true }) startSearch()
+    }
+
+    override fun onClientClosed(connection: Connection) {
+        val name = namesByConnection.remove(connection) ?: return
+        if (connections[name] === connection) connections.remove(name)
+        val index = players.indexOfFirst { it.name == name }
+        if (index >= 0) players[index] = players[index].copy(connected = false)
+        if (phase == HostPhase.HIDING) {
+            // Si no llegó a esconderlo, deja de contar en este turno
+            hiders.removeAll { it.name == name && !it.ready }
+            if (hiders.isNotEmpty() && hiders.all { it.ready || player(it.name)?.connected != true }) startSearch()
+        }
+        // Durante la búsqueda sigue contando: se puede marcar tocando su monigote
+    }
+
+    override fun onServerError(message: String) {
+        serverError = message
+    }
+
+    fun close() {
+        cancelTimer()
+        server.stop()
+        connections.values.toList().forEach { it.close() }
+        scope.cancel()
+    }
+}

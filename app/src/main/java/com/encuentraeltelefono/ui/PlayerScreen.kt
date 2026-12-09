@@ -1,0 +1,340 @@
+package com.encuentraeltelefono.ui
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardCapitalization
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.encuentraeltelefono.game.Hat
+import com.encuentraeltelefono.game.MAX_NAME_LENGTH
+import com.encuentraeltelefono.game.PlayerGame
+import com.encuentraeltelefono.game.PlayerPhase
+import com.encuentraeltelefono.game.formatTime
+import kotlinx.coroutines.delay
+
+/** Pantalla del móvil de cada jugador. */
+@Composable
+fun PlayerScreen(game: PlayerGame, onExit: () -> Unit) {
+    ConfirmExitOnBack("Saldrás de la partida.", onExit)
+
+    if (game.phase == PlayerPhase.SEARCHING || game.phase == PlayerPhase.HIDDEN_READY) {
+        // Pantalla negra y con el brillo al mínimo para que la luz no lo delate
+        DimScreen()
+        DarkHiddenScreen(game)
+        return
+    }
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(
+                if (game.phase == PlayerPhase.RECOVER) MaterialTheme.colorScheme.tertiary
+                else MaterialTheme.colorScheme.background
+            )
+            .safeDrawingPadding()
+            .verticalScroll(rememberScrollState())
+            .padding(24.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(16.dp, Alignment.CenterVertically),
+    ) {
+        when (game.phase) {
+            PlayerPhase.PROFILE -> ProfileContent(game)
+            PlayerPhase.LOOKING_FOR_HOST -> LookingForHost(game)
+            PlayerPhase.CONNECTING -> {
+                CircularProgressIndicator()
+                Text("Conectando…")
+            }
+            PlayerPhase.WAITING -> {
+                Monigote(game.look, Pose.IDLE, boxSize = 160.dp)
+                Text(game.name, style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
+                Text(game.waitingText, textAlign = TextAlign.Center, style = MaterialTheme.typography.titleMedium)
+            }
+            PlayerPhase.HIDE -> {
+                Text("Busca ${game.seekerName}", style = MaterialTheme.typography.titleLarge)
+                Monigote(game.look, Pose.IDLE, boxSize = 140.dp)
+                Text(
+                    "¡Esconde este móvil!",
+                    style = MaterialTheme.typography.headlineMedium,
+                    fontWeight = FontWeight.Bold,
+                    textAlign = TextAlign.Center,
+                )
+                Text(
+                    "Pulsa el botón, déjalo en su escondite y vuelve con los demás. " +
+                        "Cuando todos estéis listos empezará a pitar.",
+                    textAlign = TextAlign.Center,
+                )
+                Button(onClick = game::markReady, modifier = Modifier.fillMaxWidth().height(72.dp)) {
+                    Text("¡Ya está escondido!", style = MaterialTheme.typography.titleLarge)
+                }
+            }
+            PlayerPhase.SEEKER -> SeekerContent(game)
+            PlayerPhase.FOUND -> {
+                Monigote(game.look, Pose.FOUND, boxSize = 160.dp)
+                Text(
+                    "¡${game.seekerName} te ha encontrado!",
+                    style = MaterialTheme.typography.headlineMedium,
+                    fontWeight = FontWeight.Bold,
+                    textAlign = TextAlign.Center,
+                )
+                Text("Vuelve con los demás y mira la tele.", textAlign = TextAlign.Center)
+                if (game.connectionLost) ConnectionLostNote(game)
+            }
+            PlayerPhase.RECOVER -> {
+                Monigote(game.look, Pose.HIDDEN, boxSize = 120.dp)
+                Text(
+                    "⏰ ¡Se acabó el tiempo!",
+                    style = MaterialTheme.typography.headlineMedium,
+                    fontWeight = FontWeight.Bold,
+                    color = Color.White,
+                )
+                Text(
+                    "Nadie encontró este móvil. Pita sin parar para que lo recuperéis.",
+                    textAlign = TextAlign.Center,
+                    color = Color.White,
+                    style = MaterialTheme.typography.titleMedium,
+                )
+                Button(
+                    onClick = game::markRecovered,
+                    modifier = Modifier.fillMaxWidth().height(64.dp),
+                    colors = ButtonDefaults.buttonColors(containerColor = Color.White, contentColor = Color.Black),
+                ) {
+                    Text("¡Recuperado!", style = MaterialTheme.typography.titleLarge)
+                }
+            }
+            PlayerPhase.SEARCHING, PlayerPhase.HIDDEN_READY -> Unit
+        }
+    }
+}
+
+// ------------------------------------------------------------------
+// Crear el monigote
+// ------------------------------------------------------------------
+
+@Composable
+private fun ColumnScope.ProfileContent(game: PlayerGame) {
+    var nameError by remember { mutableStateOf<String?>(null) }
+    val currentError = nameError ?: game.error
+    val confirm = { nameError = game.confirmProfile() }
+
+    Text("Tu monigote", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
+    Monigote(game.look, Pose.IDLE, boxSize = 160.dp)
+
+    OutlinedTextField(
+        value = game.name,
+        onValueChange = { game.name = it.take(MAX_NAME_LENGTH); nameError = null },
+        label = { Text("Tu nombre") },
+        singleLine = true,
+        isError = currentError != null,
+        supportingText = if (currentError != null) {
+            { Text(currentError) }
+        } else {
+            null
+        },
+        keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Words, imeAction = ImeAction.Done),
+        keyboardActions = KeyboardActions(onDone = { confirm() }),
+        modifier = Modifier.fillMaxWidth(),
+    )
+
+    SectionTitle("Color")
+    Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        MonigoteColors.forEachIndexed { index, color ->
+            val selected = game.look.colorIndex == index
+            Box(
+                Modifier
+                    .size(40.dp)
+                    .clip(CircleShape)
+                    .background(color)
+                    .border(
+                        width = if (selected) 4.dp else 0.dp,
+                        color = if (selected) MaterialTheme.colorScheme.onBackground else Color.Transparent,
+                        shape = CircleShape,
+                    )
+                    .clickable { game.look = game.look.copy(colorIndex = index) }
+            )
+        }
+    }
+
+    SectionTitle("Complemento")
+    Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Hat.entries.forEach { hat ->
+            FilterChip(
+                selected = game.look.hat == hat,
+                onClick = { game.look = game.look.copy(hat = hat) },
+                label = { Text(hat.label) },
+            )
+        }
+    }
+
+    Button(onClick = confirm, modifier = Modifier.fillMaxWidth().height(64.dp)) {
+        Text("Entrar en la partida", style = MaterialTheme.typography.titleLarge)
+    }
+}
+
+// ------------------------------------------------------------------
+// Buscar al anfitrión
+// ------------------------------------------------------------------
+
+@Composable
+private fun ColumnScope.LookingForHost(game: PlayerGame) {
+    Monigote(game.look, Pose.IDLE, boxSize = 96.dp)
+    CircularProgressIndicator()
+    Text("Buscando la partida…", style = MaterialTheme.typography.titleLarge)
+    Text("Este móvil tiene que estar en la misma wifi que el anfitrión.", textAlign = TextAlign.Center)
+    game.error?.let { Text(it, color = MaterialTheme.colorScheme.error, textAlign = TextAlign.Center) }
+
+    var ip by rememberSaveable { mutableStateOf("") }
+    Text("¿No la encuentra? Escribe la dirección que sale en el anfitrión:", textAlign = TextAlign.Center)
+    OutlinedTextField(
+        value = ip,
+        onValueChange = { ip = it },
+        label = { Text("Ej.: 192.168.1.20") },
+        singleLine = true,
+        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, imeAction = ImeAction.Go),
+        keyboardActions = KeyboardActions(onGo = { game.connectTo(ip.trim()) }),
+        modifier = Modifier.fillMaxWidth(),
+    )
+    Button(onClick = { game.connectTo(ip.trim()) }, enabled = ip.isNotBlank()) { Text("Conectar") }
+    TextButton(onClick = game::editProfile) { Text("Cambiar nombre o monigote") }
+}
+
+// ------------------------------------------------------------------
+// Te toca buscar
+// ------------------------------------------------------------------
+
+@Composable
+private fun ColumnScope.SeekerContent(game: PlayerGame) {
+    if (!game.seekStarted) {
+        Monigote(game.look, Pose.SEEKER_WAITING, boxSize = 160.dp)
+        Text(
+            "¡Te toca buscar!",
+            style = MaterialTheme.typography.headlineLarge,
+            fontWeight = FontWeight.Black,
+        )
+        Text(
+            "🙈 Cierra los ojos mientras los demás esconden su móvil (${game.seekTotal}). " +
+                "La búsqueda empieza cuando todos estén listos.",
+            textAlign = TextAlign.Center,
+            style = MaterialTheme.typography.titleMedium,
+        )
+    } else {
+        Text(
+            formatTime(game.seekRemaining),
+            fontSize = 72.sp,
+            fontWeight = FontWeight.Black,
+            color = if (game.seekRemaining <= 15) MaterialTheme.colorScheme.error
+            else MaterialTheme.colorScheme.onBackground,
+        )
+        Monigote(game.look, Pose.SEEKER, boxSize = 140.dp)
+        Text(
+            "Encontrados ${game.seekFound} de ${game.seekTotal}",
+            style = MaterialTheme.typography.headlineSmall,
+            fontWeight = FontWeight.Bold,
+        )
+        Text("¡Escucha los pitidos! Cuando encuentres un móvil, toca su pantalla.", textAlign = TextAlign.Center)
+    }
+}
+
+// ------------------------------------------------------------------
+// Móvil escondido (pantalla negra)
+// ------------------------------------------------------------------
+
+@Composable
+private fun DarkHiddenScreen(game: PlayerGame) {
+    var askingFound by remember { mutableStateOf(false) }
+    // Si nadie confirma, vuelve a ocultarse
+    LaunchedEffect(askingFound) {
+        if (askingFound) {
+            delay(15_000)
+            askingFound = false
+        }
+    }
+    val searching = game.phase == PlayerPhase.SEARCHING
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(Color.Black)
+            .pointerInput(searching) { detectTapGestures { if (searching) askingFound = true } }
+            .safeDrawingPadding()
+            .padding(24.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        if (searching && askingFound) {
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(16.dp),
+            ) {
+                Monigote(game.look, Pose.FOUND, boxSize = 120.dp)
+                Button(onClick = game::markFound, modifier = Modifier.fillMaxWidth().height(72.dp)) {
+                    Text("¡${game.seekerName} me ha encontrado!", style = MaterialTheme.typography.titleMedium)
+                }
+                OutlinedButton(onClick = { askingFound = false }) {
+                    Text("No, sigo escondido", color = Color.White)
+                }
+            }
+        } else {
+            // Texto casi invisible: solo se ve de cerca
+            Text(
+                (if (searching) "${game.name}\nToca la pantalla si te han encontrado"
+                else "Escondido. Esperando a que empiece la búsqueda…") +
+                    if (game.connectionLost) "\n(sin conexión con el anfitrión)" else "",
+                color = Color(0xFF2A2A2A),
+                textAlign = TextAlign.Center,
+                modifier = Modifier.align(Alignment.BottomCenter),
+            )
+        }
+    }
+}
+
+@Composable
+private fun ConnectionLostNote(game: PlayerGame) {
+    Text(
+        "Se perdió la conexión con el anfitrión. En la tele pueden marcarte tocando tu monigote.",
+        color = MaterialTheme.colorScheme.error,
+        textAlign = TextAlign.Center,
+    )
+    TextButton(onClick = game::lookForHost) { Text("Volver a conectar") }
+}
