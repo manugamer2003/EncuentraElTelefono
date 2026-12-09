@@ -19,9 +19,10 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     var player by mutableStateOf<PlayerGame?>(null)
         private set
 
-    fun becomeHost() {
+    /** [online]: sala por internet con código; si no, partida en la misma wifi. */
+    fun becomeHost(online: Boolean = false) {
         goHome()
-        host = HostGame(getApplication())
+        host = HostGame(getApplication(), online)
         mode = Mode.HOST
     }
 

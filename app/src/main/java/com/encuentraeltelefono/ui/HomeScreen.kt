@@ -14,6 +14,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
@@ -23,9 +24,10 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.encuentraeltelefono.game.Hat
 import com.encuentraeltelefono.game.Look
+import com.encuentraeltelefono.net.Rooms
 
 @Composable
-fun HomeScreen(onHost: () -> Unit, onPlayer: () -> Unit) {
+fun HomeScreen(onHost: (online: Boolean) -> Unit, onPlayer: () -> Unit) {
     Column(
         modifier = Modifier
             .fillMaxSize()
@@ -54,7 +56,8 @@ fun HomeScreen(onHost: () -> Unit, onPlayer: () -> Unit) {
         )
         InfoCard(
             "Cómo jugar:\n" +
-                "1. Todos los móviles, en la misma wifi.\n" +
+                (if (Rooms.isAvailable) "1. Todos en la misma wifi, o con una sala por internet (vale con datos).\n"
+                else "1. Todos los móviles, en la misma wifi.\n") +
                 "2. Un móvil hace de anfitrión y se ve en la tele con «Enviar pantalla».\n" +
                 "3. Cada jugador elige «Jugar» en su móvil y crea su monigote.\n" +
                 "4. Por turnos, cada uno busca los móviles de los demás."
@@ -70,8 +73,18 @@ fun HomeScreen(onHost: () -> Unit, onPlayer: () -> Unit) {
         ) {
             Text("Jugar", style = MaterialTheme.typography.titleLarge)
         }
-        Button(onClick = onHost, modifier = Modifier.fillMaxWidth().height(64.dp)) {
-            Text("Ser el anfitrión (la tele)", style = MaterialTheme.typography.titleMedium)
+        if (Rooms.isAvailable) {
+            Text("Ser el anfitrión (la tele):", style = MaterialTheme.typography.titleMedium)
+            Button(onClick = { onHost(true) }, modifier = Modifier.fillMaxWidth().height(64.dp)) {
+                Text("Crear sala por internet", style = MaterialTheme.typography.titleMedium)
+            }
+            OutlinedButton(onClick = { onHost(false) }, modifier = Modifier.fillMaxWidth().height(56.dp)) {
+                Text("Partida en esta wifi", style = MaterialTheme.typography.titleMedium)
+            }
+        } else {
+            Button(onClick = { onHost(false) }, modifier = Modifier.fillMaxWidth().height(64.dp)) {
+                Text("Ser el anfitrión (la tele)", style = MaterialTheme.typography.titleMedium)
+            }
         }
     }
 }

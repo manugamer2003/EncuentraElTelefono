@@ -21,6 +21,9 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
@@ -109,12 +112,25 @@ private fun LobbyScreen(game: HostGame) {
             )
             CastButton()
         }
-        InfoCard(
-            "Los demás jugadores abren la app en su móvil, pulsan «Jugar» y crean su monigote. Aparecerán aquí." +
-                (game.localIp?.let { "\nSi no aparecen, que escriban esta dirección: $it" } ?: "") +
-                "\n\nPara ver la partida en la tele, pulsa «Ver en la tele»."
-        )
+        if (game.online) {
+            RoomCodeCard(game.roomCode, failed = game.serverError != null)
+            InfoCard(
+                "Los demás jugadores abren la app, pulsan «Jugar», crean su monigote y escriben este código. " +
+                    "No hace falta estar en la misma wifi: vale con datos móviles.\n\n" +
+                    "Para ver la partida en la tele, pulsa «Ver en la tele» (este móvil sí tiene que estar " +
+                    "en la wifi del Chromecast)."
+            )
+        } else {
+            InfoCard(
+                "Los demás jugadores abren la app en su móvil, pulsan «Jugar» y crean su monigote. Aparecerán aquí." +
+                    (game.localIp?.let { "\nSi no aparecen, que escriban esta dirección: $it" } ?: "") +
+                    "\n\nPara ver la partida en la tele, pulsa «Ver en la tele»."
+            )
+        }
         game.serverError?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+        if (game.online && game.roomCode == null && game.serverError != null) {
+            OutlinedButton(onClick = game::retryRoom) { Text("Reintentar") }
+        }
 
         SectionTitle("Jugadores (${game.connectedCount})")
         if (game.players.isEmpty()) {
@@ -492,6 +508,36 @@ private fun GameOverScreen(game: HostGame) {
         Ranking(ranking)
         Button(onClick = game::newGame, modifier = Modifier.fillMaxWidth().height(56.dp)) {
             Text("Jugar otra vez", style = MaterialTheme.typography.titleMedium)
+        }
+    }
+}
+
+/** El código de la sala por internet, bien grande para que se lea en la tele. */
+@Composable
+private fun RoomCodeCard(code: String?, failed: Boolean) {
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer),
+    ) {
+        Column(
+            Modifier.fillMaxWidth().padding(16.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            Text("Código de la sala", style = MaterialTheme.typography.titleMedium)
+            when {
+                code != null -> Text(
+                    code,
+                    fontSize = 56.sp,
+                    fontWeight = FontWeight.Black,
+                    letterSpacing = 8.sp,
+                    color = MaterialTheme.colorScheme.onPrimaryContainer,
+                )
+                failed -> Text("—", fontSize = 56.sp)
+                else -> {
+                    CircularProgressIndicator(Modifier.padding(12.dp))
+                    Text("Creando la sala…")
+                }
+            }
         }
     }
 }

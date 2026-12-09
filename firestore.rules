@@ -1,0 +1,49 @@
+rules_version = '2';
+
+// Reglas de seguridad de las salas por internet de «Encuentra el Teléfono».
+// Se pegan en la consola de Firebase: Firestore Database → Reglas → Publicar.
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function signedIn() {
+      return request.auth != null;
+    }
+
+    function isHost(code) {
+      return signedIn()
+        && get(/databases/$(database)/documents/salas/$(code)).data.anfitrion == request.auth.uid;
+    }
+
+    // Una sala: solo la crea, cambia y borra su anfitrión.
+    // Cualquiera con el código puede comprobar que existe.
+    match /salas/{code} {
+      allow get: if signedIn();
+      allow create: if signedIn()
+        && request.resource.data.anfitrion == request.auth.uid
+        && code.size() == 6;
+      allow update: if signedIn()
+        && resource.data.anfitrion == request.auth.uid
+        && request.resource.data.anfitrion == request.auth.uid;
+      allow delete: if signedIn() && resource.data.anfitrion == request.auth.uid;
+
+      // Los mensajes de cada jugador para el anfitrión: los escribe solo ese jugador
+      // y los lee él mismo y el anfitrión. Nadie más.
+      match /jugadores/{uid} {
+        allow read: if signedIn() && (request.auth.uid == uid || isHost(code));
+        allow create, update: if signedIn() && request.auth.uid == uid
+          && exists(/databases/$(database)/documents/salas/$(code))
+          && request.resource.data.msgs.size() <= 30
+          && request.resource.data.name is string
+          && request.resource.data.name.size() <= 20;
+        allow delete: if signedIn() && (request.auth.uid == uid || isHost(code));
+      }
+
+      // Los mensajes del anfitrión para cada jugador: los escribe solo el anfitrión
+      // y los lee solo ese jugador (y el anfitrión).
+      match /buzon/{uid} {
+        allow read: if signedIn() && (request.auth.uid == uid || isHost(code));
+        allow write: if isHost(code);
+      }
+    }
+  }
+}

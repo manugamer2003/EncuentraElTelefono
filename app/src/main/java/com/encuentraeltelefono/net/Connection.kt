@@ -22,9 +22,9 @@ import java.util.concurrent.atomic.AtomicBoolean
 class Connection(
     private val socket: Socket,
     private val scope: CoroutineScope,
-    private val onMessage: (Connection, JSONObject) -> Unit,
-    private val onClosed: (Connection) -> Unit,
-) {
+    private val onMessage: (Link, JSONObject) -> Unit,
+    private val onClosed: (Link) -> Unit,
+) : Link {
     private val outgoing = Channel<String>(Channel.UNLIMITED)
     private val closed = AtomicBoolean(false)
 
@@ -60,16 +60,15 @@ class Connection(
         }
     }
 
-    /** Envía lo que quede pendiente y después cierra. */
-    fun closeAfterSending() {
+    override fun closeAfterSending() {
         outgoing.close()
     }
 
-    fun send(message: JSONObject) {
+    override fun send(message: JSONObject) {
         if (!closed.get()) outgoing.trySend(message.toString())
     }
 
-    fun close() {
+    override fun close() {
         if (!closed.compareAndSet(false, true)) return
         outgoing.close()
         try {

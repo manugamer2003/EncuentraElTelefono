@@ -19,21 +19,15 @@ import java.net.ServerSocket
 class HostServer(
     context: Context,
     private val scope: CoroutineScope,
-    private val listener: Listener,
-) {
-    interface Listener {
-        fun onClientConnected(connection: Connection)
-        fun onMessage(connection: Connection, message: JSONObject)
-        fun onClientClosed(connection: Connection)
-        fun onServerError(message: String)
-    }
+    private val listener: HostListener,
+) : HostTransport {
 
     private val nsd = context.getSystemService(NsdManager::class.java)
     @Volatile private var serverSocket: ServerSocket? = null
     @Volatile private var stopped = false
     private var registration: NsdManager.RegistrationListener? = null
 
-    fun start() {
+    override fun start() {
         scope.launch(Dispatchers.IO) {
             try {
                 val server = ServerSocket().apply {
@@ -87,7 +81,7 @@ class HostServer(
         }
     }
 
-    fun stop() {
+    override fun stop() {
         stopped = true
         registration?.let {
             try {

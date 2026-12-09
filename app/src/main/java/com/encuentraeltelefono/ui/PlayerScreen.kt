@@ -25,6 +25,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -56,6 +57,7 @@ import com.encuentraeltelefono.game.MAX_NAME_LENGTH
 import com.encuentraeltelefono.game.PlayerGame
 import com.encuentraeltelefono.game.PlayerPhase
 import com.encuentraeltelefono.game.formatTime
+import com.encuentraeltelefono.net.Rooms
 import kotlinx.coroutines.delay
 
 /** Pantalla del móvil de cada jugador. */
@@ -257,10 +259,41 @@ fun ColumnScope.ProfileEditor(
 @Composable
 private fun ColumnScope.LookingForHost(game: PlayerGame) {
     Monigote(game.look, Pose.IDLE, boxSize = 96.dp)
-    CircularProgressIndicator()
-    Text("Buscando la partida…", style = MaterialTheme.typography.titleLarge)
-    Text("Este móvil tiene que estar en la misma wifi que el anfitrión.", textAlign = TextAlign.Center)
     game.error?.let { Text(it, color = MaterialTheme.colorScheme.error, textAlign = TextAlign.Center) }
+
+    if (Rooms.isAvailable) {
+        var code by rememberSaveable { mutableStateOf(game.roomCode) }
+        Text("¿Sala por internet?", style = MaterialTheme.typography.titleLarge)
+        Text("Escribe el código que sale en la tele:", textAlign = TextAlign.Center)
+        OutlinedTextField(
+            value = code,
+            onValueChange = { code = it.take(12) },
+            label = { Text("Código de sala") },
+            singleLine = true,
+            textStyle = MaterialTheme.typography.headlineSmall.copy(textAlign = TextAlign.Center, letterSpacing = 4.sp),
+            keyboardOptions = KeyboardOptions(
+                capitalization = KeyboardCapitalization.Characters,
+                autoCorrectEnabled = false,
+                keyboardType = KeyboardType.Ascii,
+                imeAction = ImeAction.Go,
+            ),
+            keyboardActions = KeyboardActions(onGo = { game.joinRoom(code) }),
+            modifier = Modifier.fillMaxWidth(),
+        )
+        Button(
+            onClick = { game.joinRoom(code) },
+            enabled = Rooms.cleanCode(code).length == Rooms.CODE_LENGTH,
+            modifier = Modifier.fillMaxWidth().height(56.dp),
+        ) { Text("Entrar en la sala", style = MaterialTheme.typography.titleMedium) }
+        HorizontalDivider(Modifier.padding(vertical = 8.dp))
+    }
+
+    Text(if (Rooms.isAvailable) "¿En la misma wifi?" else "Buscando la partida…", style = MaterialTheme.typography.titleLarge)
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        CircularProgressIndicator(Modifier.size(24.dp), strokeWidth = 3.dp)
+        Text("Buscando en la wifi…")
+    }
+    Text("Este móvil tiene que estar en la misma wifi que el anfitrión.", textAlign = TextAlign.Center)
 
     var ip by rememberSaveable { mutableStateOf("") }
     Text("¿No la encuentra? Escribe la dirección que sale en el anfitrión:", textAlign = TextAlign.Center)
@@ -381,5 +414,5 @@ private fun ConnectionLostNote(game: PlayerGame) {
         color = MaterialTheme.colorScheme.error,
         textAlign = TextAlign.Center,
     )
-    TextButton(onClick = game::lookForHost) { Text("Volver a conectar") }
+    TextButton(onClick = game::reconnect) { Text("Volver a conectar") }
 }

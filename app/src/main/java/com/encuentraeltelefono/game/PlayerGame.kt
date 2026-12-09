@@ -9,12 +9,18 @@ import androidx.compose.runtime.setValue
 import com.encuentraeltelefono.net.Connection
 import com.encuentraeltelefono.net.GAME_PORT
 import com.encuentraeltelefono.net.HostFinder
+import com.encuentraeltelefono.net.Link
 import com.encuentraeltelefono.net.Msg
+import com.encuentraeltelefono.net.RoomClient
+import com.encuentraeltelefono.net.Rooms
 import com.encuentraeltelefono.net.msg
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
@@ -75,9 +81,13 @@ class PlayerGame(context: Context) {
         private set
     var error by mutableStateOf<String?>(null)
         private set
+    /** Última sala por internet en la que se ha entrado (para volver a entrar). */
+    var roomCode by mutableStateOf("")
+        private set
 
     private val beeps = BeepLoop(appContext, scope)
-    private var connection: Connection? = null
+    private var connection: Link? = null
+    private var clockJob: Job? = null
     private var rejected = false
 
     private val finder = HostFinder(appContext) { host, port ->
@@ -117,6 +127,7 @@ class PlayerGame(context: Context) {
     fun connectTo(host: String, port: Int = GAME_PORT) {
         if (host.isBlank() || phase == PlayerPhase.CONNECTING || connection != null) return
         finder.stop()
+        roomCode = ""
         phase = PlayerPhase.CONNECTING
         error = null
         rejected = false
@@ -143,6 +154,66 @@ class PlayerGame(context: Context) {
                 error = "No se pudo conectar con $host"
                 phase = PlayerPhase.LOOKING_FOR_HOST
                 finder.start()
+            }
+        }
+    }
+
+    /** Entra en una sala por internet con el código que sale en la tele. */
+    fun joinRoom(code: String) {
+        val clean = Rooms.cleanCode(code)
+        if (clean.length != Rooms.CODE_LENGTH || phase == PlayerPhase.CONNECTING || connection != null) return
+        finder.stop()
+        phase = PlayerPhase.CONNECTING
+        error = null
+        rejected = false
+        roomCode = clean
+        val client = RoomClient(
+            appContext, scope, clean, name, look,
+            onJoined = { joined ->
+                if (connection === joined) {
+                    wifiLock.acquire()
+                    connectionLost = false
+                    waitingText = "Dentro de la sala $clean. Esperando…"
+                    phase = PlayerPhase.WAITING
+                }
+            },
+            onJoinFailed = { failed, reason ->
+                if (connection === failed) {
+                    connection = null
+                    error = reason
+                    lookForHost()
+                }
+            },
+            onMessage = ::onMessage,
+            onClosed = ::onClosed,
+        )
+        connection = client
+        client.start()
+    }
+
+    /** Volver a conectar tras perder la conexión: a la misma sala, o buscando en la wifi. */
+    fun reconnect() {
+        if (connection != null) return
+        val lastRoom = roomCode
+        if (lastRoom.isNotEmpty()) joinRoom(lastRoom) else lookForHost()
+    }
+
+    /**
+     * Por internet el anfitrión no manda el reloj cada segundo: el móvil cuenta los segundos
+     * por su cuenta y se corrige cada vez que llega la hora buena.
+     */
+    private fun restartClock() {
+        clockJob?.cancel()
+        clockJob = scope.launch {
+            while (isActive) {
+                delay(1_000)
+                when {
+                    countdown > 0 -> countdown--
+                    phase == PlayerPhase.SEEKER && seekStarted -> if (seekRemaining > 0) seekRemaining--
+                    countdown < 0 && hideRemaining > 0 &&
+                        (phase == PlayerPhase.HIDE || phase == PlayerPhase.HIDDEN_READY || phase == PlayerPhase.SEEKER) ->
+                        hideRemaining--
+                }
             }
         }
     }
@@ -178,12 +249,13 @@ class PlayerGame(context: Context) {
 
     // ---------- Mensajes del anfitrión ----------
 
-    private fun onMessage(from: Connection, message: JSONObject) {
+    private fun onMessage(from: Link, message: JSONObject) {
         if (from !== connection) return
         when (message.optString("t")) {
             Msg.REJECT -> {
                 rejected = true
                 error = message.optString("reason")
+                from.close()
             }
             Msg.WAIT -> {
                 // Si nadie nos encontró seguimos pitando hasta que nos recuperen
@@ -198,12 +270,17 @@ class PlayerGame(context: Context) {
                 hideRemaining = message.optInt("limit")
                 countdown = -1
                 phase = PlayerPhase.HIDE
+                restartClock()
             }
-            Msg.HIDE_TIME -> hideRemaining = message.optInt("remaining")
+            Msg.HIDE_TIME -> {
+                hideRemaining = message.optInt("remaining")
+                restartClock()
+            }
             Msg.COUNTDOWN -> {
                 countdown = message.optInt("remaining")
                 // Se acabó el tiempo para esconder: el móvil se queda donde esté
                 if (phase == PlayerPhase.HIDE) phase = PlayerPhase.HIDDEN_READY
+                restartClock()
             }
             Msg.SEEK_PREPARE -> {
                 stopBeeping()
@@ -215,12 +292,14 @@ class PlayerGame(context: Context) {
                 }
                 hideRemaining = message.optInt("limit")
                 phase = PlayerPhase.SEEKER
+                restartClock()
             }
             Msg.SEEK_STATUS -> {
                 seekStarted = true
                 seekRemaining = message.optInt("remaining")
                 seekFound = message.optInt("found")
                 seekTotal = message.optInt("total")
+                restartClock()
             }
             Msg.SEARCH -> {
                 val difficulty = Difficulty.entries.firstOrNull { it.name == message.optString("diff") }
@@ -242,7 +321,7 @@ class PlayerGame(context: Context) {
         }
     }
 
-    private fun onClosed(closed: Connection) {
+    private fun onClosed(closed: Link) {
         if (closed !== connection) return
         connection = null
         if (wifiLock.isHeld) wifiLock.release()

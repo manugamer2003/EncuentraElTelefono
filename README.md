@@ -6,7 +6,7 @@ casa. Los móviles pitan de vez en cuando y el que busca tiene que encontrarlos 
 
 ## Cómo se juega
 
-1. Todos los móviles en la **misma wifi**.
+1. Todos los móviles en la **misma wifi**, o con una **sala por internet** (ver más abajo).
 2. Un móvil pulsa **Ser el anfitrión (la tele)** y crea su monigote: **también juega**. Se pone en
    horizontal y se ve en la tele con «Enviar pantalla» al Chromecast. Ahí salen los monigotes, el
    temporizador y la clasificación.
@@ -36,6 +36,35 @@ como encontrado.
 | Normal    | 6 s       | medio   |
 | Difícil   | 10 s      | bajo    |
 
+## Salas por internet
+
+En vez de usar la misma wifi, el anfitrión puede pulsar **Crear sala por internet**. En la tele sale
+un código de 6 letras y los demás lo escriben al pulsar **Jugar**. Así:
+
+- No hace falta estar en la misma wifi: vale con datos móviles.
+- Nadie ve la IP de nadie: todos los móviles hablan solo con los servidores de Firebase (Google).
+- Cada móvil entra con una cuenta anónima, sin correo ni contraseña.
+- El móvil de la tele sí tiene que estar en la wifi del Chromecast para poder emitir.
+
+Para que aparezca esta opción, la app se compila con la configuración de un proyecto de Firebase.
+Solo hace falta hacerlo una vez:
+
+1. En la [consola de Firebase](https://console.firebase.google.com/) crea un proyecto y añade una
+   app Android con el paquete `com.encuentraeltelefono`.
+2. Descarga `google-services.json` y ponlo en la carpeta `app/` (no se sube a GitHub).
+3. **Authentication** → Método de acceso → activa **Anónimo**.
+4. **Firestore Database** → Crear base de datos (en producción; la ubicación más cercana, por
+   ejemplo `europe-southwest1`, Madrid).
+5. **Firestore Database** → **Reglas**: pega el contenido de [`firestore.rules`](firestore.rules) y pulsa
+   **Publicar**.
+6. (Opcional) Para que las salas olvidadas se borren solas: Firestore Database → **TTL** → crea una
+   política con el campo `caduca` para los grupos de colecciones `salas`, `jugadores` y `buzon`.
+
+Sin `google-services.json` la app funciona igual, pero solo por wifi.
+
+El plan gratuito de Firebase sobra: por internet el reloj no se manda cada segundo (cada móvil
+cuenta los segundos por su cuenta) y una partida hace pocas escrituras.
+
 ## Abrir el proyecto
 
 Abre esta carpeta con **Android Studio** (File → Open) y pulsa ▶ Run con un móvil conectado por USB
@@ -56,8 +85,12 @@ app/src/main/java/com/encuentraeltelefono/
 ├── net/
 │   ├── Protocol.kt        Mensajes entre móviles
 │   ├── Connection.kt      Conexión TCP con mensajes JSON
+│   ├── Link.kt            Lo común a la wifi y a las salas por internet
 │   ├── HostServer.kt      Servidor del anfitrión + anuncio en la wifi
-│   └── HostFinder.kt      Búsqueda del anfitrión en la wifi
+│   ├── HostFinder.kt      Búsqueda del anfitrión en la wifi
+│   ├── Rooms.kt           Salas por internet: Firebase y códigos de sala
+│   ├── RoomHost.kt        El anfitrión de una sala por internet
+│   └── RoomClient.kt      Un jugador dentro de una sala por internet
 └── ui/
     ├── Monigote.kt        Dibujo y animación de los monigotes
     ├── HostScreen.kt      Pantalla de la tele

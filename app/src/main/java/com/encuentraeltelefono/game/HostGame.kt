@@ -6,9 +6,12 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
-import com.encuentraeltelefono.net.Connection
+import com.encuentraeltelefono.net.HostListener
 import com.encuentraeltelefono.net.HostServer
+import com.encuentraeltelefono.net.HostTransport
+import com.encuentraeltelefono.net.Link
 import com.encuentraeltelefono.net.Msg
+import com.encuentraeltelefono.net.RoomHost
 import com.encuentraeltelefono.net.findLocalIp
 import com.encuentraeltelefono.net.msg
 import kotlinx.coroutines.CoroutineScope
@@ -55,11 +58,15 @@ data class Hider(
  * El anfitrión también juega: en cada turno busca un jugador elegido al azar
  * y todos los demás, anfitrión incluido, esconden su propio móvil.
  * Gana quien termine su turno con más tiempo de sobra.
+ *
+ * Con [online] los jugadores entran en una sala por internet (código de sala);
+ * si no, se conectan por la misma wifi.
  */
-class HostGame(context: Context) : HostServer.Listener {
+class HostGame(context: Context, val online: Boolean = false) : HostListener {
     private val appContext = context.applicationContext
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
-    private val server = HostServer(appContext, scope, this)
+    private val transport: HostTransport =
+        if (online) RoomHost(appContext, scope, this) else HostServer(appContext, scope, this)
     private val beeps = BeepLoop(appContext, scope)
 
     var phase by mutableStateOf(HostPhase.PROFILE)
@@ -84,7 +91,10 @@ class HostGame(context: Context) : HostServer.Listener {
         private set
     var serverError by mutableStateOf<String?>(null)
         private set
-    val localIp: String? = findLocalIp()
+    val localIp: String? = if (online) null else findLocalIp()
+    /** Código de la sala por internet (null mientras se crea, o si se juega por wifi). */
+    var roomCode by mutableStateOf<String?>(null)
+        private set
 
     // Perfil del jugador que tiene el móvil anfitrión
     var hostName by mutableStateOf(ProfileStore.loadName(appContext))
@@ -93,12 +103,12 @@ class HostGame(context: Context) : HostServer.Listener {
     var hostRecovering by mutableStateOf(false)
         private set
 
-    private val connections = mutableMapOf<String, Connection>()
-    private val namesByConnection = mutableMapOf<Connection, String>()
+    private val connections = mutableMapOf<String, Link>()
+    private val namesByConnection = mutableMapOf<Link, String>()
     private var timerJob: Job? = null
 
     init {
-        server.start()
+        transport.start()
         // Mensaje periódico para detectar móviles que se han desconectado
         scope.launch {
             while (isActive) {
@@ -201,7 +211,7 @@ class HostGame(context: Context) : HostServer.Listener {
             while (hideRemainingSec > 0) {
                 delay(1_000)
                 hideRemainingSec--
-                sendToTurn(msg(Msg.HIDE_TIME, "remaining" to hideRemainingSec))
+                sendToTurn(msg(Msg.HIDE_TIME, "remaining" to hideRemainingSec, "tick" to true))
             }
             startCountdown()
         }
@@ -228,7 +238,7 @@ class HostGame(context: Context) : HostServer.Listener {
             while (countdownSec > 0) {
                 delay(1_000)
                 countdownSec--
-                sendToTurn(msg(Msg.COUNTDOWN, "remaining" to countdownSec))
+                sendToTurn(msg(Msg.COUNTDOWN, "remaining" to countdownSec, "tick" to true))
             }
             startSearch()
         }
@@ -264,7 +274,7 @@ class HostGame(context: Context) : HostServer.Listener {
             while (remainingSec > 0) {
                 delay(1_000)
                 remainingSec--
-                sendSeekStatus()
+                sendSeekStatus(tick = true)
             }
             endTurn()
         }
@@ -342,7 +352,8 @@ class HostGame(context: Context) : HostServer.Listener {
         timerJob = null
     }
 
-    private fun sendSeekStatus() {
+    /** [tick]: solo cambia el reloj (por internet no se manda: cada móvil cuenta los segundos). */
+    private fun sendSeekStatus(tick: Boolean = false) {
         val name = seekerName ?: return
         send(
             name,
@@ -351,6 +362,7 @@ class HostGame(context: Context) : HostServer.Listener {
                 "remaining" to remainingSec,
                 "found" to hiders.count { it.found },
                 "total" to hiders.size,
+                "tick" to tick,
             ),
         )
     }
@@ -391,16 +403,16 @@ class HostGame(context: Context) : HostServer.Listener {
         if (hostPlayer != null) onLocalMessage(message)
     }
 
-    override fun onClientConnected(connection: Connection) {
+    override fun onClientConnected(link: Link) {
         // Esperamos a su mensaje HELLO con el nombre y el monigote
     }
 
-    override fun onMessage(connection: Connection, message: JSONObject) {
+    override fun onMessage(link: Link, message: JSONObject) {
         if (message.optString("t") == Msg.HELLO) {
-            onHello(connection, message)
+            onHello(link, message)
             return
         }
-        val name = namesByConnection[connection] ?: return
+        val name = namesByConnection[link] ?: return
         when (message.optString("t")) {
             Msg.READY -> onReady(name)
             Msg.FOUND -> markFound(name)
@@ -408,7 +420,7 @@ class HostGame(context: Context) : HostServer.Listener {
         }
     }
 
-    private fun onHello(connection: Connection, message: JSONObject) {
+    private fun onHello(connection: Link, message: JSONObject) {
         val name = message.optString("name").trim().take(MAX_NAME_LENGTH)
         val hat = Hat.entries.firstOrNull { it.name == message.optString("hat") } ?: Hat.NADA
         val look = Look(message.optInt("color"), hat)
@@ -488,9 +500,9 @@ class HostGame(context: Context) : HostServer.Listener {
         if (hiders.all { it.ready || player(it.name)?.connected != true }) startCountdown()
     }
 
-    override fun onClientClosed(connection: Connection) {
-        val name = namesByConnection.remove(connection) ?: return
-        if (connections[name] === connection) connections.remove(name)
+    override fun onClientClosed(link: Link) {
+        val name = namesByConnection.remove(link) ?: return
+        if (connections[name] === link) connections.remove(name)
         val index = players.indexOfFirst { it.name == name }
         if (index >= 0) players[index] = players[index].copy(connected = false)
         if (phase == HostPhase.HIDING) {
@@ -505,10 +517,22 @@ class HostGame(context: Context) : HostServer.Listener {
         serverError = message
     }
 
+    /** Vuelve a intentar crear la sala por internet si falló. */
+    fun retryRoom() {
+        if (!online || roomCode != null) return
+        serverError = null
+        transport.start()
+    }
+
+    override fun onRoomCreated(code: String) {
+        roomCode = code
+        serverError = null
+    }
+
     fun close() {
         cancelTimer()
         beeps.release()
-        server.stop()
+        transport.stop()
         connections.values.toList().forEach { it.close() }
         scope.cancel()
     }

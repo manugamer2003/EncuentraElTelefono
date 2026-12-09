@@ -9,3 +9,6 @@
 .externalNativeBuild/
 .cxx/
 .kotlin/
+
+# Configuración de Firebase (salas por internet): no se sube a GitHub
+/app/google-services.json
