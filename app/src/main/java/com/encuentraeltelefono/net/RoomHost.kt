@@ -3,6 +3,7 @@ package com.encuentraeltelefono.net
 import android.content.Context
 import android.os.SystemClock
 import android.util.Log
+import com.encuentraeltelefono.game.Look
 import com.google.firebase.firestore.DocumentChange
 import com.google.firebase.firestore.DocumentReference
 import com.google.firebase.firestore.FieldValue
@@ -152,8 +153,7 @@ class RoomHost(
                 msg(
                     Msg.HELLO,
                     "name" to (doc.getString("name") ?: ""),
-                    "color" to (doc.getLong("color") ?: 0L).toInt(),
-                    "hat" to (doc.getString("hat") ?: ""),
+                    *Look.read { doc.get(it) }.fields().toTypedArray(),
                 ),
             )
         }

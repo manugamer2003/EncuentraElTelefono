@@ -67,8 +67,7 @@ class RoomClient(
                     myDoc.set(
                         mapOf(
                             "name" to name,
-                            "color" to look.colorIndex,
-                            "hat" to look.hat.name,
+                            *look.fields().toTypedArray(),
                             "sesion" to session,
                             "msgs" to emptyList<String>(),
                             "latido" to 0L,

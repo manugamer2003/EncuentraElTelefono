@@ -15,7 +15,7 @@ const val NSD_SERVICE_NAME = "EncuentraElTelefono"
  */
 object Msg {
     // Móvil del jugador -> anfitrión
-    const val HELLO = "hello"           // name, color, hat
+    const val HELLO = "hello"           // name, color, hat, face, outfit
     const val READY = "ready"           // ya he escondido mi móvil
     const val FOUND = "found"           // el que busca me ha encontrado
     const val RECOVERED = "recovered"   // me han recuperado tras acabar el tiempo

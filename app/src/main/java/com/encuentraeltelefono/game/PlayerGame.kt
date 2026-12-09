@@ -144,7 +144,7 @@ class PlayerGame(context: Context) {
                 connection = newConnection
                 newConnection.start()
                 newConnection.send(
-                    msg(Msg.HELLO, "name" to name, "color" to look.colorIndex, "hat" to look.hat.name)
+                    msg(Msg.HELLO, "name" to name, *look.fields().toTypedArray())
                 )
                 wifiLock.acquire()
                 connectionLost = false

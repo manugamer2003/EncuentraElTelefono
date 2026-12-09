@@ -10,7 +10,7 @@ casa. Los móviles pitan de vez en cuando y el que busca tiene que encontrarlos 
 2. Un móvil pulsa **Ser el anfitrión (la tele)** y crea su monigote: **también juega**. Se pone en
    horizontal y se ve en la tele con «Enviar pantalla» al Chromecast. Ahí salen los monigotes, el
    temporizador y la clasificación.
-3. Los demás pulsan **Jugar** en su móvil, escriben su nombre y crean su monigote (color y complemento).
+3. Los demás pulsan **Jugar** en su móvil, escriben su nombre y crean su monigote (color, cabeza, cara y ropa, o uno al azar).
 4. En cada turno busca un jugador, elegido **al azar** entre los que aún no han buscado (el anfitrión
    también puede tocarle). Todos los demás esconden su móvil, el de la tele incluido:
    - El que busca cierra los ojos. Su móvil no se esconde.

@@ -9,6 +9,8 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -51,9 +53,11 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.encuentraeltelefono.game.COUNTDOWN_SEC
+import com.encuentraeltelefono.game.Face
 import com.encuentraeltelefono.game.Hat
 import com.encuentraeltelefono.game.Look
 import com.encuentraeltelefono.game.MAX_NAME_LENGTH
+import com.encuentraeltelefono.game.Outfit
 import com.encuentraeltelefono.game.PlayerGame
 import com.encuentraeltelefono.game.PlayerPhase
 import com.encuentraeltelefono.game.formatTime
@@ -182,6 +186,7 @@ private fun ColumnScope.ProfileContent(game: PlayerGame) {
  * Elegir nombre, color y complemento del monigote.
  * [onConfirm] devuelve un mensaje de error o null si todo va bien.
  */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun ColumnScope.ProfileEditor(
     name: String,
@@ -218,7 +223,7 @@ fun ColumnScope.ProfileEditor(
     )
 
     SectionTitle("Color")
-    Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         MonigoteColors.forEachIndexed { index, color ->
             val selected = look.colorIndex == index
             Box(
@@ -236,16 +241,11 @@ fun ColumnScope.ProfileEditor(
         }
     }
 
-    SectionTitle("Complemento")
-    Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        Hat.entries.forEach { hat ->
-            FilterChip(
-                selected = look.hat == hat,
-                onClick = { onLookChange(look.copy(hat = hat)) },
-                label = { Text(hat.label) },
-            )
-        }
-    }
+    LookChoice("Cabeza", Hat.entries, look.hat, { it.label }) { onLookChange(look.copy(hat = it)) }
+    LookChoice("Cara", Face.entries, look.face, { it.label }) { onLookChange(look.copy(face = it)) }
+    LookChoice("Ropa", Outfit.entries, look.outfit, { it.label }) { onLookChange(look.copy(outfit = it)) }
+
+    OutlinedButton(onClick = { onLookChange(Look.random()) }) { Text("🎲 ¡Al azar!") }
 
     Button(onClick = confirm, modifier = Modifier.fillMaxWidth().height(64.dp)) {
         Text(buttonText, style = MaterialTheme.typography.titleLarge)
@@ -415,4 +415,20 @@ private fun ConnectionLostNote(game: PlayerGame) {
         textAlign = TextAlign.Center,
     )
     TextButton(onClick = game::reconnect) { Text("Volver a conectar") }
+}
+
+/** Una fila de opciones del monigote (cabeza, cara, ropa…). */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun <T> LookChoice(title: String, options: List<T>, selected: T, label: (T) -> String, onSelect: (T) -> Unit) {
+    SectionTitle(title)
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        options.forEach { option ->
+            FilterChip(
+                selected = option == selected,
+                onClick = { onSelect(option) },
+                label = { Text(label(option)) },
+            )
+        }
+    }
 }

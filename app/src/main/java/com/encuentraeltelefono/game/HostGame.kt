@@ -422,8 +422,7 @@ class HostGame(context: Context, val online: Boolean = false) : HostListener {
 
     private fun onHello(connection: Link, message: JSONObject) {
         val name = message.optString("name").trim().take(MAX_NAME_LENGTH)
-        val hat = Hat.entries.firstOrNull { it.name == message.optString("hat") } ?: Hat.NADA
-        val look = Look(message.optInt("color"), hat)
+        val look = Look.read(message)
         if (name.isEmpty()) {
             connection.send(msg(Msg.REJECT, "reason" to "Escribe tu nombre"))
             connection.closeAfterSending()

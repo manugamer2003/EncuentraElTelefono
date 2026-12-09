@@ -1,18 +1,87 @@
 package com.encuentraeltelefono.game
 
 import android.content.Context
+import org.json.JSONObject
+import kotlin.random.Random
 
-/** Lo que lleva el monigote en la cabeza (o en la cara). */
+/** Lo que lleva el monigote en la cabeza. */
 enum class Hat(val label: String) {
     NADA("Nada"),
     GORRO("Gorro"),
+    GORRA("Gorra"),
+    CHISTERA("Chistera"),
     CORONA("Corona"),
-    GAFAS("Gafas"),
+    LAZO("Lazo"),
+    CUERNOS("Cuernos"),
     ANTENA("Antena"),
+    AURICULARES("Cascos"),
 }
 
+/** Lo que lleva en la cara. */
+enum class Face(val label: String) {
+    NADA("Nada"),
+    GAFAS("Gafas"),
+    GAFAS_SOL("Gafas de sol"),
+    PARCHE("Parche pirata"),
+    BIGOTE("Bigote"),
+    COLORETES("Coloretes"),
+    PECAS("Pecas"),
+}
+
+/** Lo que lleva en el cuerpo. */
+enum class Outfit(val label: String) {
+    NADA("Nada"),
+    RAYAS("Rayas"),
+    LUNARES("Lunares"),
+    CORAZON("Corazón"),
+    ESTRELLA("Estrella"),
+    PAJARITA("Pajarita"),
+    BUFANDA("Bufanda"),
+}
+
+/** Número de colores para elegir (los colores en sí están en ui/Monigote.kt). */
+const val LOOK_COLOR_COUNT = 12
+
 /** Aspecto del monigote de un jugador. */
-data class Look(val colorIndex: Int = 0, val hat: Hat = Hat.NADA)
+data class Look(
+    val colorIndex: Int = 0,
+    val hat: Hat = Hat.NADA,
+    val face: Face = Face.NADA,
+    val outfit: Outfit = Outfit.NADA,
+) {
+    /** Los campos con los que se manda el aspecto por la red (wifi o sala por internet). */
+    fun fields(): List<Pair<String, Any>> = listOf(
+        "color" to colorIndex,
+        "hat" to hat.name,
+        "face" to face.name,
+        "outfit" to outfit.name,
+    )
+
+    companion object {
+        /** Lee el aspecto que manda otro móvil (las versiones antiguas solo mandan color y gorro). */
+        fun read(get: (String) -> Any?): Look {
+            val hatName = get("hat") as? String
+            // Antes las gafas iban en el gorro
+            val legacyGlasses = hatName == "GAFAS"
+            return Look(
+                colorIndex = (get("color") as? Number)?.toInt() ?: 0,
+                hat = Hat.entries.firstOrNull { it.name == hatName } ?: Hat.NADA,
+                face = Face.entries.firstOrNull { it.name == get("face") }
+                    ?: if (legacyGlasses) Face.GAFAS else Face.NADA,
+                outfit = Outfit.entries.firstOrNull { it.name == get("outfit") } ?: Outfit.NADA,
+            )
+        }
+
+        fun read(json: JSONObject): Look = read { key -> json.opt(key) }
+
+        fun random(): Look = Look(
+            colorIndex = Random.nextInt(LOOK_COLOR_COUNT),
+            hat = Hat.entries.random(),
+            face = Face.entries.random(),
+            outfit = Outfit.entries.random(),
+        )
+    }
+}
 
 const val MAX_NAME_LENGTH = 12
 
@@ -25,8 +94,12 @@ object ProfileStore {
 
     fun loadLook(context: Context): Look {
         val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-        val hat = Hat.entries.firstOrNull { it.name == prefs.getString("hat", null) } ?: Hat.NADA
-        return Look(prefs.getInt("color", 0), hat)
+        return Look.read { key ->
+            when (key) {
+                "color" -> prefs.getInt("color", 0)
+                else -> prefs.getString(key, null)
+            }
+        }
     }
 
     fun save(context: Context, name: String, look: Look) {
@@ -34,6 +107,8 @@ object ProfileStore {
             .putString("name", name)
             .putInt("color", look.colorIndex)
             .putString("hat", look.hat.name)
+            .putString("face", look.face.name)
+            .putString("outfit", look.outfit.name)
             .apply()
     }
 }

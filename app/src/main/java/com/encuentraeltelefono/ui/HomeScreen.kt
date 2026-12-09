@@ -22,8 +22,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import com.encuentraeltelefono.game.Face
 import com.encuentraeltelefono.game.Hat
 import com.encuentraeltelefono.game.Look
+import com.encuentraeltelefono.game.Outfit
 import com.encuentraeltelefono.net.Rooms
 
 @Composable
@@ -39,9 +41,9 @@ fun HomeScreen(onHost: (online: Boolean) -> Unit, onPlayer: () -> Unit) {
     ) {
         Spacer(Modifier.height(16.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-            Monigote(Look(0, Hat.GORRO), Pose.HIDDEN, boxSize = 72.dp)
-            Monigote(Look(3, Hat.GAFAS), Pose.SEEKER, boxSize = 96.dp)
-            Monigote(Look(2, Hat.ANTENA), Pose.FOUND, boxSize = 72.dp)
+            Monigote(Look(0, Hat.GORRO, outfit = Outfit.RAYAS), Pose.HIDDEN, boxSize = 72.dp)
+            Monigote(Look(3, Hat.CHISTERA, Face.BIGOTE, Outfit.PAJARITA), Pose.SEEKER, boxSize = 96.dp)
+            Monigote(Look(5, Hat.LAZO, Face.COLORETES, Outfit.CORAZON), Pose.FOUND, boxSize = 72.dp)
         }
         Text(
             "Encuentra el Teléfono",
