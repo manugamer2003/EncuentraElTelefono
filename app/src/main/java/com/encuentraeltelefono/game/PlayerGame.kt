@@ -2,6 +2,7 @@ package com.encuentraeltelefono.game
 
 import android.content.Context
 import android.net.wifi.WifiManager
+import android.os.Build
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -46,6 +47,12 @@ enum class PlayerPhase {
     /** Te toca buscar. */
     SEEKER,
 }
+
+/** Modo del candado de la wifi: el de baja latencia solo existe desde Android 10. */
+@Suppress("DEPRECATION")
+private fun wifiLockMode(): Int =
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) WifiManager.WIFI_MODE_FULL_LOW_LATENCY
+    else WifiManager.WIFI_MODE_FULL_HIGH_PERF
 
 /**
  * La partida vista desde el móvil de un jugador.
@@ -99,7 +106,7 @@ class PlayerGame(context: Context, val spectator: Boolean = false) {
     }
 
     private val wifiLock = appContext.getSystemService(WifiManager::class.java)
-        .createWifiLock(WifiManager.WIFI_MODE_FULL_LOW_LATENCY, "EncuentraElTelefono:wifi")
+        .createWifiLock(wifiLockMode(), "EncuentraElTelefono:wifi")
         .apply { setReferenceCounted(false) }
 
     /** Lo que se ve en la tele (solo para el espectador). */

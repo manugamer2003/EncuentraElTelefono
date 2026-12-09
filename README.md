@@ -76,7 +76,7 @@ cuenta los segundos por su cuenta) y una partida hace pocas escrituras.
 ## Abrir el proyecto
 
 Abre esta carpeta con **Android Studio** (File → Open) y pulsa ▶ Run con un móvil conectado por USB
-(con la depuración USB activada). Hace falta Android 10 o superior.
+(con la depuración USB activada). Hace falta Android 8 o superior.
 
 ## Estructura
 
