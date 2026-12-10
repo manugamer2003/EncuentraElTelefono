@@ -10,7 +10,7 @@ casa. Los móviles pitan de vez en cuando y el que busca tiene que encontrarlos 
 2. Un móvil pulsa **Ser el anfitrión (la tele)** y crea su monigote: **también juega**. Se pone en
    horizontal y se ve en la tele con «Enviar pantalla» al Chromecast. Ahí salen los monigotes, el
    temporizador y la clasificación.
-3. Los demás pulsan **Jugar** en su móvil, escriben su nombre y crean su monigote (color, cabeza, cara, ropa y color de los complementos, o uno al azar).
+3. Los demás pulsan **Jugar** en su móvil, escriben su nombre y crean su monigote (color, cabeza, cara y ropa, cada cosa con su color, o uno al azar).
 4. En cada turno busca un jugador, elegido **al azar** entre los que aún no han buscado (el anfitrión
    también puede tocarle). Todos los demás esconden su móvil, el de la tele incluido:
    - El que busca cierra los ojos. Su móvil no se esconde.
@@ -47,9 +47,9 @@ En la sala, el anfitrión elige el tipo de partida (se recuerda para la próxima
 | Clásica   | 3 min    | 15 s         | 3 min  | 6 s        | medio   | 1      |
 | Larga     | 5 min    | 15 s         | 5 min  | 10 s       | bajo    | 2      |
 
-Con **Personalizada** se elige cada cosa: el tiempo para esconder (30 s a 5 min), la cuenta atrás
-(5 a 30 s), el tiempo para buscar (1 a 10 min), cada cuánto pitan (3 a 15 s), el volumen y las
-rondas (de 1 a 4 veces que busca cada uno).
+Con **Personalizada** se escribe cada tiempo a mano y se marca si son minutos o segundos: el tiempo
+para esconder (10 s a 30 min), la cuenta atrás (3 s a 2 min), el tiempo para buscar (10 s a 60 min) y
+cada cuánto pitan (1 s a 1 min). También se elige el volumen y las rondas (de 1 a 5 veces que busca cada uno).
 
 ## Salas por internet
 

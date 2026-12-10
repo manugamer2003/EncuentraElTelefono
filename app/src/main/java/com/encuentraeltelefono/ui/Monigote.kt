@@ -58,15 +58,12 @@ val MonigoteColors = listOf(
 
 fun Look.color(): Color = MonigoteColors[colorIndex.mod(MonigoteColors.size)]
 
-/** Color que ha elegido el jugador para los complementos, o null si va a juego con el cuerpo. */
-fun Look.customAccessoryColor(): Color? =
-    accessoryColor.takeIf { it != AUTO_ACCESSORY_COLOR }?.let { MonigoteColors[it.mod(MonigoteColors.size)] }
+/** El color elegido para un complemento, o null si va en automático. */
+fun pieceColor(index: Int): Color? =
+    index.takeIf { it != AUTO_ACCESSORY_COLOR }?.let { MonigoteColors[it.mod(MonigoteColors.size)] }
 
-/**
- * Color de los complementos (gorra, lazo, bufanda…): el que haya elegido el jugador o,
- * si no, otro de la paleta que contraste con el cuerpo.
- */
-fun Look.accentColor(): Color = customAccessoryColor() ?: MonigoteColors[(colorIndex + 5).mod(MonigoteColors.size)]
+/** Color automático de los complementos (gorra, lazo, bufanda…): otro de la paleta que contraste con el cuerpo. */
+fun Look.accentColor(): Color = MonigoteColors[(colorIndex + 5).mod(MonigoteColors.size)]
 
 enum class Pose {
     /** Esperando, dando saltitos. */
@@ -140,8 +137,10 @@ private fun DrawScope.drawMonigote(look: Look, pose: Pose) {
     val h = size.height
     val color = look.color()
     val accent = look.accentColor()
-    // Si el jugador ha elegido color para los complementos, también tiñe los que normalmente tienen el suyo
-    val custom = look.customAccessoryColor()
+    // Si el jugador ha elegido color para un complemento, también tiñe los que normalmente tienen el suyo
+    val hatCustom = pieceColor(look.hatColor)
+    val faceCustom = pieceColor(look.faceColor)
+    val outfitCustom = pieceColor(look.outfitColor)
     val dark = lerp(color, Color.Black, 0.3f)
     val ink = Color(0xFF222222)
     val stroke = w * 0.035f
@@ -170,8 +169,8 @@ private fun DrawScope.drawMonigote(look: Look, pose: Pose) {
     if (look.outfit == Outfit.NADA) {
         drawOval(Color.White.copy(alpha = 0.25f), topLeft = Offset(w * 0.34f, h * 0.62f), size = Size(w * 0.32f, h * 0.18f))
     } else {
-        clipPath(body) { drawOutfit(look.outfit, accent, custom) }
-        drawOutfitOutside(look.outfit, accent)
+        clipPath(body) { drawOutfit(look.outfit, outfitCustom ?: accent, outfitCustom) }
+        drawOutfitOutside(look.outfit, outfitCustom ?: accent)
     }
 
     // Ojos
@@ -208,8 +207,8 @@ private fun DrawScope.drawMonigote(look: Look, pose: Pose) {
         )
     }
 
-    drawFace(look.face, leftEye, rightEye, eyeY, eyeR, stroke, ink, custom)
-    drawHat(look.hat, accent, stroke, ink, custom)
+    drawFace(look.face, leftEye, rightEye, eyeY, eyeR, stroke, ink, faceCustom)
+    drawHat(look.hat, hatCustom ?: accent, stroke, ink, hatCustom)
 
     // Lupa del que busca
     if (pose == Pose.SEEKER) {

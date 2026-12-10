@@ -51,8 +51,12 @@ data class Look(
     val hat: Hat = Hat.NADA,
     val face: Face = Face.NADA,
     val outfit: Outfit = Outfit.NADA,
-    /** Color del gorro, las gafas, la bufanda… o [AUTO_ACCESSORY_COLOR]. */
-    val accessoryColor: Int = AUTO_ACCESSORY_COLOR,
+    /** Color de lo que lleva en la cabeza, o [AUTO_ACCESSORY_COLOR]. */
+    val hatColor: Int = AUTO_ACCESSORY_COLOR,
+    /** Color de lo que lleva en la cara (gafas, bigote…), o [AUTO_ACCESSORY_COLOR]. */
+    val faceColor: Int = AUTO_ACCESSORY_COLOR,
+    /** Color de la ropa, o [AUTO_ACCESSORY_COLOR]. */
+    val outfitColor: Int = AUTO_ACCESSORY_COLOR,
 ) {
     /** Los campos con los que se manda el aspecto por la red (wifi o sala por internet). */
     fun fields(): List<Pair<String, Any>> = listOf(
@@ -60,7 +64,11 @@ data class Look(
         "hat" to hat.name,
         "face" to face.name,
         "outfit" to outfit.name,
-        "acc" to accessoryColor,
+        "hatc" to hatColor,
+        "facec" to faceColor,
+        "outc" to outfitColor,
+        // Para móviles con la versión anterior, que solo tenían un color para todo
+        "acc" to hatColor,
     )
 
     companion object {
@@ -75,10 +83,15 @@ data class Look(
                 face = Face.entries.firstOrNull { it.name == get("face") }
                     ?: if (legacyGlasses) Face.GAFAS else Face.NADA,
                 outfit = Outfit.entries.firstOrNull { it.name == get("outfit") } ?: Outfit.NADA,
-                accessoryColor = (get("acc") as? Number)?.toInt()
-                    ?.takeIf { it in AUTO_ACCESSORY_COLOR until LOOK_COLOR_COUNT } ?: AUTO_ACCESSORY_COLOR,
+                hatColor = readColor(get("hatc") ?: get("acc")),
+                faceColor = readColor(get("facec") ?: get("acc")),
+                outfitColor = readColor(get("outc") ?: get("acc")),
             )
         }
+
+        private fun readColor(value: Any?): Int =
+            (value as? Number)?.toInt()?.takeIf { it in AUTO_ACCESSORY_COLOR until LOOK_COLOR_COUNT }
+                ?: AUTO_ACCESSORY_COLOR
 
         fun read(json: JSONObject): Look = read { key -> json.opt(key) }
 
@@ -87,7 +100,9 @@ data class Look(
             hat = Hat.entries.random(),
             face = Face.entries.random(),
             outfit = Outfit.entries.random(),
-            accessoryColor = Random.nextInt(AUTO_ACCESSORY_COLOR, LOOK_COLOR_COUNT),
+            hatColor = Random.nextInt(AUTO_ACCESSORY_COLOR, LOOK_COLOR_COUNT),
+            faceColor = Random.nextInt(AUTO_ACCESSORY_COLOR, LOOK_COLOR_COUNT),
+            outfitColor = Random.nextInt(AUTO_ACCESSORY_COLOR, LOOK_COLOR_COUNT),
         )
     }
 }
@@ -106,7 +121,7 @@ object ProfileStore {
         return Look.read { key ->
             when (key) {
                 "color" -> prefs.getInt("color", 0)
-                "acc" -> prefs.getInt("acc", AUTO_ACCESSORY_COLOR)
+                "hatc", "facec", "outc", "acc" -> prefs.getInt(key, AUTO_ACCESSORY_COLOR).takeIf { prefs.contains(key) }
                 else -> prefs.getString(key, null)
             }
         }
@@ -119,7 +134,9 @@ object ProfileStore {
             .putString("hat", look.hat.name)
             .putString("face", look.face.name)
             .putString("outfit", look.outfit.name)
-            .putInt("acc", look.accessoryColor)
+            .putInt("hatc", look.hatColor)
+            .putInt("facec", look.faceColor)
+            .putInt("outc", look.outfitColor)
             .apply()
     }
 }

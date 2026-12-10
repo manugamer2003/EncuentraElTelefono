@@ -32,12 +32,22 @@ data class GameSettings(
         if (rounds == 1) "1 ronda" else "$rounds rondas",
     ).joinToString(" · ")
 
+    /** Lo mismo, pero con cada tiempo dentro de lo permitido (por si viene de una versión anterior). */
+    fun clamped(): GameSettings = copy(
+        hideSec = hideSec.coerceIn(HIDE_RANGE),
+        countdownSec = countdownSec.coerceIn(COUNTDOWN_RANGE),
+        searchSec = searchSec.coerceIn(SEARCH_RANGE),
+        rounds = rounds.coerceIn(ROUND_OPTIONS.first(), ROUND_OPTIONS.last()),
+        beepEverySec = beepEverySec.coerceIn(BEEP_RANGE),
+    )
+
     companion object {
-        val HIDE_OPTIONS = listOf(30, 60, 120, 180, 300)
-        val COUNTDOWN_OPTIONS = listOf(5, 10, 15, 30)
-        val SEARCH_OPTIONS = listOf(60, 120, 180, 300, 600)
-        val ROUND_OPTIONS = listOf(1, 2, 3, 4)
-        val BEEP_OPTIONS = listOf(3, 6, 10, 15)
+        // Tiempos permitidos, en segundos
+        val HIDE_RANGE = 10..30 * 60
+        val COUNTDOWN_RANGE = 3..2 * 60
+        val SEARCH_RANGE = 10..60 * 60
+        val BEEP_RANGE = 1..60
+        val ROUND_OPTIONS = listOf(1, 2, 3, 4, 5)
     }
 }
 
@@ -82,7 +92,7 @@ object SettingsStore {
             beepEverySec = prefs.getInt("beep", defaults.beepEverySec),
             beepVolume = BeepVolume.entries.firstOrNull { it.name == prefs.getString("volume", null) }
                 ?: defaults.beepVolume,
-        )
+        ).clamped()
     }
 
     fun save(context: Context, preset: GamePreset, custom: GameSettings) {

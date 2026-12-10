@@ -232,11 +232,17 @@ fun ColumnScope.ProfileEditor(
     ColorChoice(look.colorIndex) { onLookChange(look.copy(colorIndex = it)) }
 
     LookChoice("Cabeza", Hat.entries, look.hat, { it.label }) { onLookChange(look.copy(hat = it)) }
+    if (look.hat != Hat.NADA) {
+        PieceColorChoice(look.hat.label, look.hatColor) { onLookChange(look.copy(hatColor = it)) }
+    }
     LookChoice("Cara", Face.entries, look.face, { it.label }) { onLookChange(look.copy(face = it)) }
+    if (look.face != Face.NADA) {
+        PieceColorChoice(look.face.label, look.faceColor) { onLookChange(look.copy(faceColor = it)) }
+    }
     LookChoice("Ropa", Outfit.entries, look.outfit, { it.label }) { onLookChange(look.copy(outfit = it)) }
-
-    SectionTitle("Color de los complementos")
-    ColorChoice(look.accessoryColor, allowAuto = true) { onLookChange(look.copy(accessoryColor = it)) }
+    if (look.outfit != Outfit.NADA) {
+        PieceColorChoice(look.outfit.label, look.outfitColor) { onLookChange(look.copy(outfitColor = it)) }
+    }
 
     OutlinedButton(onClick = { onLookChange(Look.random()) }) { Text("🎲 ¡Al azar!") }
 
@@ -445,6 +451,13 @@ private fun ColorChoice(selectedIndex: Int, allowAuto: Boolean = false, onSelect
             }
         }
     }
+}
+
+/** El color de un complemento (el gorro, las gafas, la bufanda…), justo debajo de donde se elige. */
+@Composable
+private fun PieceColorChoice(pieceLabel: String, selectedIndex: Int, onSelect: (Int) -> Unit) {
+    Text("Color · ${pieceLabel.lowercase()}", style = MaterialTheme.typography.titleSmall)
+    ColorChoice(selectedIndex, allowAuto = true, onSelect = onSelect)
 }
 
 /** Una fila de opciones del monigote (cabeza, cara, ropa…). */
