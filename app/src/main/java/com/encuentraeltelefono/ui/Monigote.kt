@@ -33,6 +33,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.encuentraeltelefono.game.Face
 import com.encuentraeltelefono.game.Hat
+import com.encuentraeltelefono.game.AUTO_ACCESSORY_COLOR
 import com.encuentraeltelefono.game.LOOK_COLOR_COUNT
 import com.encuentraeltelefono.game.Look
 import com.encuentraeltelefono.game.Outfit
@@ -57,8 +58,15 @@ val MonigoteColors = listOf(
 
 fun Look.color(): Color = MonigoteColors[colorIndex.mod(MonigoteColors.size)]
 
-/** Color de los complementos (gorra, lazo, bufanda…): otro de la paleta que contraste con el cuerpo. */
-fun Look.accentColor(): Color = MonigoteColors[(colorIndex + 5).mod(MonigoteColors.size)]
+/** Color que ha elegido el jugador para los complementos, o null si va a juego con el cuerpo. */
+fun Look.customAccessoryColor(): Color? =
+    accessoryColor.takeIf { it != AUTO_ACCESSORY_COLOR }?.let { MonigoteColors[it.mod(MonigoteColors.size)] }
+
+/**
+ * Color de los complementos (gorra, lazo, bufanda…): el que haya elegido el jugador o,
+ * si no, otro de la paleta que contraste con el cuerpo.
+ */
+fun Look.accentColor(): Color = customAccessoryColor() ?: MonigoteColors[(colorIndex + 5).mod(MonigoteColors.size)]
 
 enum class Pose {
     /** Esperando, dando saltitos. */
@@ -132,6 +140,8 @@ private fun DrawScope.drawMonigote(look: Look, pose: Pose) {
     val h = size.height
     val color = look.color()
     val accent = look.accentColor()
+    // Si el jugador ha elegido color para los complementos, también tiñe los que normalmente tienen el suyo
+    val custom = look.customAccessoryColor()
     val dark = lerp(color, Color.Black, 0.3f)
     val ink = Color(0xFF222222)
     val stroke = w * 0.035f
@@ -160,7 +170,7 @@ private fun DrawScope.drawMonigote(look: Look, pose: Pose) {
     if (look.outfit == Outfit.NADA) {
         drawOval(Color.White.copy(alpha = 0.25f), topLeft = Offset(w * 0.34f, h * 0.62f), size = Size(w * 0.32f, h * 0.18f))
     } else {
-        clipPath(body) { drawOutfit(look.outfit, accent) }
+        clipPath(body) { drawOutfit(look.outfit, accent, custom) }
         drawOutfitOutside(look.outfit, accent)
     }
 
@@ -198,8 +208,8 @@ private fun DrawScope.drawMonigote(look: Look, pose: Pose) {
         )
     }
 
-    drawFace(look.face, leftEye, rightEye, eyeY, eyeR, stroke, ink)
-    drawHat(look.hat, accent, stroke, ink)
+    drawFace(look.face, leftEye, rightEye, eyeY, eyeR, stroke, ink, custom)
+    drawHat(look.hat, accent, stroke, ink, custom)
 
     // Lupa del que busca
     if (pose == Pose.SEEKER) {
@@ -212,10 +222,11 @@ private fun DrawScope.drawMonigote(look: Look, pose: Pose) {
 }
 
 /** Lo que va dibujado sobre el cuerpo (recortado a la forma del cuerpo). */
-private fun DrawScope.drawOutfit(outfit: Outfit, accent: Color) {
+private fun DrawScope.drawOutfit(outfit: Outfit, accent: Color, custom: Color?) {
     val w = size.width
     val h = size.height
-    val white = Color.White.copy(alpha = 0.4f)
+    val white = custom ?: Color.White.copy(alpha = 0.4f)
+    val bright = custom ?: Color.White.copy(alpha = 0.9f)
     when (outfit) {
         Outfit.NADA, Outfit.PAJARITA -> Unit
         Outfit.RAYAS -> {
@@ -238,7 +249,7 @@ private fun DrawScope.drawOutfit(outfit: Outfit, accent: Color) {
                 cubicTo(c.x + s * 0.9f, c.y - s * 1.3f, c.x + s * 1.6f, c.y - s * 0.1f, c.x, c.y + s)
                 close()
             }
-            drawPath(heart, Color.White.copy(alpha = 0.9f))
+            drawPath(heart, bright)
         }
         Outfit.ESTRELLA -> {
             val c = Offset(w * 0.5f, h * 0.73f)
@@ -250,7 +261,7 @@ private fun DrawScope.drawOutfit(outfit: Outfit, accent: Color) {
                 if (i == 0) star.moveTo(p.x, p.y) else star.lineTo(p.x, p.y)
             }
             star.close()
-            drawPath(star, Color.White.copy(alpha = 0.9f))
+            drawPath(star, bright)
         }
         Outfit.BUFANDA -> drawRect(accent, topLeft = Offset(0f, h * 0.585f), size = Size(w, h * 0.06f))
     }
@@ -286,21 +297,22 @@ private fun DrawScope.drawOutfitOutside(outfit: Outfit, accent: Color) {
     }
 }
 
-private fun DrawScope.drawFace(face: Face, leftEye: Float, rightEye: Float, eyeY: Float, eyeR: Float, stroke: Float, ink: Color) {
+private fun DrawScope.drawFace(face: Face, leftEye: Float, rightEye: Float, eyeY: Float, eyeR: Float, stroke: Float, ink: Color, custom: Color?) {
     val w = size.width
     val h = size.height
+    val frame = custom ?: ink
     when (face) {
         Face.NADA -> Unit
         Face.GAFAS -> {
             for (x in listOf(leftEye, rightEye)) {
-                drawCircle(ink, eyeR * 1.45f, Offset(x, eyeY), style = Stroke(stroke))
+                drawCircle(frame, eyeR * 1.45f, Offset(x, eyeY), style = Stroke(stroke))
             }
-            drawLine(ink, Offset(leftEye + eyeR * 1.45f, eyeY), Offset(rightEye - eyeR * 1.45f, eyeY), strokeWidth = stroke)
+            drawLine(frame, Offset(leftEye + eyeR * 1.45f, eyeY), Offset(rightEye - eyeR * 1.45f, eyeY), strokeWidth = stroke)
         }
         Face.GAFAS_SOL -> {
             for (x in listOf(leftEye, rightEye)) {
                 drawRoundRect(
-                    ink,
+                    frame,
                     topLeft = Offset(x - eyeR * 1.5f, eyeY - eyeR * 1.05f),
                     size = Size(eyeR * 3f, eyeR * 2.1f),
                     cornerRadius = CornerRadius(eyeR * 0.9f, eyeR * 0.9f),
@@ -314,24 +326,24 @@ private fun DrawScope.drawFace(face: Face, leftEye: Float, rightEye: Float, eyeY
                     cap = StrokeCap.Round,
                 )
             }
-            drawLine(ink, Offset(leftEye + eyeR * 1.4f, eyeY - eyeR * 0.4f), Offset(rightEye - eyeR * 1.4f, eyeY - eyeR * 0.4f), strokeWidth = stroke)
+            drawLine(frame, Offset(leftEye + eyeR * 1.4f, eyeY - eyeR * 0.4f), Offset(rightEye - eyeR * 1.4f, eyeY - eyeR * 0.4f), strokeWidth = stroke)
         }
         Face.PARCHE -> {
             drawLine(ink, Offset(w * 0.23f, h * 0.36f), Offset(w * 0.77f, h * 0.43f), strokeWidth = stroke * 0.7f)
             drawOval(ink, topLeft = Offset(rightEye - eyeR * 1.35f, eyeY - eyeR * 1.2f), size = Size(eyeR * 2.7f, eyeR * 2.4f))
         }
         Face.BIGOTE -> {
-            val brown = Color(0xFF4E342E)
+            val brown = custom ?: Color(0xFF4E342E)
             drawOval(brown, topLeft = Offset(w * 0.37f, h * 0.51f), size = Size(w * 0.14f, h * 0.045f))
             drawOval(brown, topLeft = Offset(w * 0.49f, h * 0.51f), size = Size(w * 0.14f, h * 0.045f))
         }
         Face.COLORETES -> for (x in listOf(0.31f, 0.69f)) {
-            drawCircle(Color(0xFFFF6F91).copy(alpha = 0.55f), w * 0.05f, Offset(w * x, h * 0.54f))
+            drawCircle((custom ?: Color(0xFFFF6F91)).copy(alpha = 0.55f), w * 0.05f, Offset(w * x, h * 0.54f))
         }
         Face.PECAS -> for (side in listOf(-1f, 1f)) {
             listOf(0f to 0f, 0.045f to 0.015f, 0.02f to 0.04f).forEach { (dx, dy) ->
                 drawCircle(
-                    Color(0xFF6D4C41).copy(alpha = 0.7f),
+                    (custom ?: Color(0xFF6D4C41)).copy(alpha = 0.7f),
                     w * 0.012f,
                     Offset(w * (0.5f + side * (0.19f + dx)), h * (0.52f + dy)),
                 )
@@ -340,13 +352,13 @@ private fun DrawScope.drawFace(face: Face, leftEye: Float, rightEye: Float, eyeY
     }
 }
 
-private fun DrawScope.drawHat(hat: Hat, accent: Color, stroke: Float, ink: Color) {
+private fun DrawScope.drawHat(hat: Hat, accent: Color, stroke: Float, ink: Color, custom: Color?) {
     val w = size.width
     val h = size.height
     when (hat) {
         Hat.NADA -> Unit
         Hat.GORRO -> {
-            val wool = Color(0xFF37474F)
+            val wool = custom ?: Color(0xFF37474F)
             drawArc(wool, 180f, 180f, true, topLeft = Offset(w * 0.27f, h * 0.18f), size = Size(w * 0.46f, h * 0.22f))
             drawRoundRect(
                 Color(0xFFECEFF1),
@@ -388,7 +400,7 @@ private fun DrawScope.drawHat(hat: Hat, accent: Color, stroke: Float, ink: Color
                 lineTo(w * 0.68f, h * 0.31f)
                 close()
             }
-            drawPath(crown, Color(0xFFFFD34E))
+            drawPath(crown, custom ?: Color(0xFFFFD34E))
             drawCircle(Color(0xFFE53935), w * 0.022f, Offset(w * 0.5f, h * 0.26f))
         }
         Hat.LAZO -> {
@@ -407,7 +419,7 @@ private fun DrawScope.drawHat(hat: Hat, accent: Color, stroke: Float, ink: Color
             drawCircle(lerp(accent, Color.Black, 0.25f), w * 0.03f, c)
         }
         Hat.CUERNOS -> {
-            val red = Color(0xFFC62828)
+            val red = custom ?: Color(0xFFC62828)
             val horns = Path().apply {
                 moveTo(w * 0.31f, h * 0.33f)
                 quadraticTo(w * 0.24f, h * 0.22f, w * 0.29f, h * 0.14f)
@@ -422,7 +434,7 @@ private fun DrawScope.drawHat(hat: Hat, accent: Color, stroke: Float, ink: Color
         }
         Hat.ANTENA -> {
             drawLine(ink, Offset(w * 0.5f, h * 0.29f), Offset(w * 0.5f, h * 0.13f), strokeWidth = stroke)
-            drawCircle(Color(0xFFFF5252), w * 0.05f, Offset(w * 0.5f, h * 0.11f))
+            drawCircle(custom ?: Color(0xFFFF5252), w * 0.05f, Offset(w * 0.5f, h * 0.11f))
         }
         Hat.AURICULARES -> {
             val grey = Color(0xFF424242)

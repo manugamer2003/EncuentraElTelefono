@@ -27,17 +27,14 @@ import kotlin.random.Random
 
 enum class HostPhase { PROFILE, LOBBY, HIDING, COUNTDOWN, SEARCHING, TURN_OVER, GAME_OVER }
 
-/** Tiempo máximo para esconder los móviles. */
-const val HIDE_LIMIT_SEC = 180
-/** Cuenta atrás desde que todos han escondido su móvil hasta que empieza la búsqueda. */
-const val COUNTDOWN_SEC = 15
-
 data class Player(
     val name: String,
     val look: Look,
     val connected: Boolean = true,
-    /** Tiempo que le sobró en su turno de buscar; null si aún no ha buscado. */
+    /** Tiempo que le sobró al buscar (sumando todas sus rondas); null si aún no ha buscado. */
     val timeLeft: Int? = null,
+    /** Cuántas veces ha buscado ya en esta partida. */
+    val turnsPlayed: Int = 0,
     /** Es el móvil anfitrión (el que se ve en la tele). */
     val isHost: Boolean = false,
     /** Número al azar que decide el orden en que se busca. */
@@ -75,8 +72,16 @@ class HostGame(context: Context, val online: Boolean = false) : HostListener, Tv
     override val hiders = mutableStateListOf<Hider>()
     override var seekerName by mutableStateOf<String?>(null)
         private set
-    override var difficulty by mutableStateOf(Difficulty.NORMAL)
-    override var timeLimitSec by mutableIntStateOf(180)
+    /** Tipo de partida elegido (rápida, clásica, larga o personalizada). */
+    var preset by mutableStateOf(SettingsStore.loadPreset(appContext))
+        private set
+    /** Lo que se ha elegido para la partida personalizada. */
+    var customSettings by mutableStateOf(SettingsStore.loadCustom(appContext))
+        private set
+    /** Los ajustes con los que se juega. */
+    val settings: GameSettings get() = preset.settings ?: customSettings
+    override val timeLimitSec: Int get() = settings.searchSec
+    override val rounds: Int get() = settings.rounds
     override var remainingSec by mutableIntStateOf(0)
         private set
     /** Segundos que quedan para esconder los móviles. */
@@ -143,8 +148,15 @@ class HostGame(context: Context, val online: Boolean = false) : HostListener, Tv
     }
 
     val hostPlayer: Player? get() = players.firstOrNull { it.isHost }
-    /** El siguiente en buscar: uno al azar de los conectados que aún no han buscado. */
-    val nextSeeker: Player? get() = players.filter { it.connected && it.timeLeft == null }.minByOrNull { it.order }
+    /**
+     * El siguiente en buscar: de los conectados que han buscado menos veces, uno al azar
+     * (siempre en el mismo orden en cada ronda).
+     */
+    val nextSeeker: Player?
+        get() = players.filter { it.connected && it.turnsPlayed < settings.rounds }
+            .minWithOrNull(compareBy<Player>({ it.turnsPlayed }, { it.order }))
+    /** Ronda en la que va la partida (la del que busca ahora o el siguiente). */
+    val currentRound: Int get() = ((seeker ?: nextSeeker)?.turnsPlayed ?: 0) + 1
     val canStartTurn: Boolean get() = nextSeeker != null && connectedCount >= 2
 
     /** El móvil anfitrión esconde su móvil en este turno. */
@@ -176,6 +188,21 @@ class HostGame(context: Context, val online: Boolean = false) : HostListener, Tv
 
     // ---------- Sala ----------
 
+    /** Elige el tipo de partida (solo en la sala, antes de empezar un turno). */
+    fun choosePreset(newPreset: GamePreset) {
+        if (phase != HostPhase.LOBBY) return
+        preset = newPreset
+        SettingsStore.save(appContext, preset, customSettings)
+    }
+
+    /** Cambia algo de la partida personalizada. */
+    fun updateCustom(newSettings: GameSettings) {
+        if (phase != HostPhase.LOBBY) return
+        customSettings = newSettings
+        preset = GamePreset.PERSONALIZADA
+        SettingsStore.save(appContext, preset, customSettings)
+    }
+
     fun removePlayer(name: String) {
         if (phase != HostPhase.LOBBY) return
         players.removeAll { it.name == name && !it.connected && !it.isHost }
@@ -185,7 +212,7 @@ class HostGame(context: Context, val online: Boolean = false) : HostListener, Tv
     fun newGame() {
         cancelTimer()
         stopHostBeeping()
-        for (i in players.indices) players[i] = players[i].copy(timeLeft = null, order = Random.nextDouble())
+        for (i in players.indices) players[i] = players[i].copy(timeLeft = null, turnsPlayed = 0, order = Random.nextDouble())
         players.removeAll { !it.connected }
         hiders.clear()
         seekerName = null
@@ -218,9 +245,10 @@ class HostGame(context: Context, val online: Boolean = false) : HostListener, Tv
         hiders.addAll(players.filter { it.connected && it.name != newSeeker.name }.map { Hider(it.name) })
         turnNumber++
         phase = HostPhase.HIDING
-        hideRemainingSec = HIDE_LIMIT_SEC
-        hiders.forEach { send(it.name, msg(Msg.HIDE, "seeker" to newSeeker.name, "limit" to HIDE_LIMIT_SEC)) }
-        send(newSeeker.name, msg(Msg.SEEK_PREPARE, "total" to hiders.size, "limit" to HIDE_LIMIT_SEC))
+        hideRemainingSec = settings.hideSec
+        val limits = arrayOf("limit" to settings.hideSec, "countdown" to settings.countdownSec)
+        hiders.forEach { send(it.name, msg(Msg.HIDE, "seeker" to newSeeker.name, *limits)) }
+        send(newSeeker.name, msg(Msg.SEEK_PREPARE, "total" to hiders.size, *limits))
         // Tiempo para esconder: si se acaba, empieza la cuenta atrás aunque falte alguien
         timerJob = scope.launch {
             while (hideRemainingSec > 0) {
@@ -234,7 +262,7 @@ class HostGame(context: Context, val online: Boolean = false) : HostListener, Tv
 
     /**
      * Todos han escondido su móvil (o se acabó el tiempo para esconder):
-     * cuenta atrás de [COUNTDOWN_SEC] segundos y empieza la búsqueda.
+     * cuenta atrás ([GameSettings.countdownSec]) y empieza la búsqueda.
      */
     fun startCountdown() {
         if (phase != HostPhase.HIDING) return
@@ -247,7 +275,7 @@ class HostGame(context: Context, val online: Boolean = false) : HostListener, Tv
         // Quien no llegó a pulsar «¡Ya está escondido!» juega con el móvil donde lo haya dejado
         for (i in hiders.indices) hiders[i] = hiders[i].copy(ready = true)
         phase = HostPhase.COUNTDOWN
-        countdownSec = COUNTDOWN_SEC
+        countdownSec = settings.countdownSec
         sendToTurn(msg(Msg.COUNTDOWN, "remaining" to countdownSec))
         timerJob = scope.launch {
             while (countdownSec > 0) {
@@ -279,10 +307,10 @@ class HostGame(context: Context, val online: Boolean = false) : HostListener, Tv
             backToLobby()
             return
         }
-        remainingSec = timeLimitSec
+        remainingSec = settings.searchSec
         phase = HostPhase.SEARCHING
         hiders.forEach {
-            send(it.name, msg(Msg.SEARCH, "diff" to difficulty.name, "seeker" to (seekerName ?: "")))
+            send(it.name, msg(Msg.SEARCH, *beepFields(), "seeker" to (seekerName ?: "")))
         }
         sendSeekStatus()
         timerJob = scope.launch {
@@ -333,7 +361,10 @@ class HostGame(context: Context, val online: Boolean = false) : HostListener, Tv
         val allFound = hiders.all { it.found }
         val left = if (allFound) remainingSec else 0
         val index = players.indexOfFirst { it.name == name }
-        if (index >= 0) players[index] = players[index].copy(timeLeft = left)
+        if (index >= 0) {
+            val p = players[index]
+            players[index] = p.copy(timeLeft = (p.timeLeft ?: 0) + left, turnsPlayed = p.turnsPlayed + 1)
+        }
 
         val unfound = hiders.filter { !it.found }
         turnResult = if (allFound) {
@@ -361,6 +392,13 @@ class HostGame(context: Context, val online: Boolean = false) : HostListener, Tv
         val winner = ranking.firstOrNull { it.timeLeft != null }
         broadcast(waitMsg(if (winner != null) "🏆 ¡Ha ganado ${winner.name}!" else "Fin de la partida"))
     }
+
+    /** Cómo pitan los móviles escondidos («diff» es para móviles con una versión anterior de la app). */
+    private fun beepFields(): Array<Pair<String, Any>> = arrayOf(
+        "every" to settings.beepEverySec * 1_000,
+        "vol" to settings.beepVolume.name,
+        "diff" to Difficulty.entries.minBy { kotlin.math.abs(it.intervalMs - settings.beepEverySec * 1_000L) }.name,
+    )
 
     private fun cancelTimer() {
         timerJob?.cancel()
@@ -390,7 +428,7 @@ class HostGame(context: Context, val online: Boolean = false) : HostListener, Tv
      */
     private fun onLocalMessage(message: JSONObject) {
         when (message.optString("t")) {
-            Msg.SEARCH -> beeps.start(difficulty)
+            Msg.SEARCH -> beeps.start(settings.beepEverySec * 1_000L, settings.beepVolume.volume)
             Msg.ACK_FOUND, Msg.HIDE -> stopHostBeeping()
             Msg.TIMEOUT -> {
                 hostRecovering = true

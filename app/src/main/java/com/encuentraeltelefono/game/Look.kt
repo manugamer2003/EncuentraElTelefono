@@ -42,12 +42,17 @@ enum class Outfit(val label: String) {
 /** Número de colores para elegir (los colores en sí están en ui/Monigote.kt). */
 const val LOOK_COLOR_COUNT = 12
 
+/** Color de los complementos elegido solo, a juego con el del cuerpo. */
+const val AUTO_ACCESSORY_COLOR = -1
+
 /** Aspecto del monigote de un jugador. */
 data class Look(
     val colorIndex: Int = 0,
     val hat: Hat = Hat.NADA,
     val face: Face = Face.NADA,
     val outfit: Outfit = Outfit.NADA,
+    /** Color del gorro, las gafas, la bufanda… o [AUTO_ACCESSORY_COLOR]. */
+    val accessoryColor: Int = AUTO_ACCESSORY_COLOR,
 ) {
     /** Los campos con los que se manda el aspecto por la red (wifi o sala por internet). */
     fun fields(): List<Pair<String, Any>> = listOf(
@@ -55,6 +60,7 @@ data class Look(
         "hat" to hat.name,
         "face" to face.name,
         "outfit" to outfit.name,
+        "acc" to accessoryColor,
     )
 
     companion object {
@@ -69,6 +75,8 @@ data class Look(
                 face = Face.entries.firstOrNull { it.name == get("face") }
                     ?: if (legacyGlasses) Face.GAFAS else Face.NADA,
                 outfit = Outfit.entries.firstOrNull { it.name == get("outfit") } ?: Outfit.NADA,
+                accessoryColor = (get("acc") as? Number)?.toInt()
+                    ?.takeIf { it in AUTO_ACCESSORY_COLOR until LOOK_COLOR_COUNT } ?: AUTO_ACCESSORY_COLOR,
             )
         }
 
@@ -79,6 +87,7 @@ data class Look(
             hat = Hat.entries.random(),
             face = Face.entries.random(),
             outfit = Outfit.entries.random(),
+            accessoryColor = Random.nextInt(AUTO_ACCESSORY_COLOR, LOOK_COLOR_COUNT),
         )
     }
 }
@@ -97,6 +106,7 @@ object ProfileStore {
         return Look.read { key ->
             when (key) {
                 "color" -> prefs.getInt("color", 0)
+                "acc" -> prefs.getInt("acc", AUTO_ACCESSORY_COLOR)
                 else -> prefs.getString(key, null)
             }
         }
@@ -109,6 +119,7 @@ object ProfileStore {
             .putString("hat", look.hat.name)
             .putString("face", look.face.name)
             .putString("outfit", look.outfit.name)
+            .putInt("acc", look.accessoryColor)
             .apply()
     }
 }

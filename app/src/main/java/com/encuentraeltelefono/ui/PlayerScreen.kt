@@ -52,7 +52,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.encuentraeltelefono.game.COUNTDOWN_SEC
+import com.encuentraeltelefono.game.AUTO_ACCESSORY_COLOR
 import com.encuentraeltelefono.game.Face
 import com.encuentraeltelefono.game.Hat
 import com.encuentraeltelefono.game.Look
@@ -125,7 +125,7 @@ fun PlayerScreen(game: PlayerGame, onExit: () -> Unit) {
                 )
                 Text(
                     "Pulsa el botón, déjalo en su escondite y vuelve con los demás. " +
-                        "Cuando todos estéis listos, $COUNTDOWN_SEC segundos después empezará a pitar.",
+                        "Cuando todos estéis listos, ${game.countdownTotal} segundos después empezará a pitar.",
                     textAlign = TextAlign.Center,
                 )
                 Button(onClick = game::markReady, modifier = Modifier.fillMaxWidth().height(72.dp)) {
@@ -229,27 +229,14 @@ fun ColumnScope.ProfileEditor(
     )
 
     SectionTitle("Color")
-    FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        MonigoteColors.forEachIndexed { index, color ->
-            val selected = look.colorIndex == index
-            Box(
-                Modifier
-                    .size(40.dp)
-                    .clip(CircleShape)
-                    .background(color)
-                    .border(
-                        width = if (selected) 4.dp else 0.dp,
-                        color = if (selected) MaterialTheme.colorScheme.onBackground else Color.Transparent,
-                        shape = CircleShape,
-                    )
-                    .clickable { onLookChange(look.copy(colorIndex = index)) }
-            )
-        }
-    }
+    ColorChoice(look.colorIndex) { onLookChange(look.copy(colorIndex = it)) }
 
     LookChoice("Cabeza", Hat.entries, look.hat, { it.label }) { onLookChange(look.copy(hat = it)) }
     LookChoice("Cara", Face.entries, look.face, { it.label }) { onLookChange(look.copy(face = it)) }
     LookChoice("Ropa", Outfit.entries, look.outfit, { it.label }) { onLookChange(look.copy(outfit = it)) }
+
+    SectionTitle("Color de los complementos")
+    ColorChoice(look.accessoryColor, allowAuto = true) { onLookChange(look.copy(accessoryColor = it)) }
 
     OutlinedButton(onClick = { onLookChange(Look.random()) }) { Text("🎲 ¡Al azar!") }
 
@@ -430,6 +417,34 @@ private fun ConnectionLostNote(game: PlayerGame) {
         textAlign = TextAlign.Center,
     )
     TextButton(onClick = game::reconnect) { Text("Volver a conectar") }
+}
+
+/** Colores para elegir; con [allowAuto], la primera opción es «a juego con el cuerpo». */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun ColorChoice(selectedIndex: Int, allowAuto: Boolean = false, onSelect: (Int) -> Unit) {
+    val options = (if (allowAuto) listOf(AUTO_ACCESSORY_COLOR) else emptyList()) + MonigoteColors.indices
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        options.forEach { index ->
+            val selected = selectedIndex == index
+            val auto = index == AUTO_ACCESSORY_COLOR
+            Box(
+                Modifier
+                    .size(40.dp)
+                    .clip(CircleShape)
+                    .background(if (auto) MaterialTheme.colorScheme.surfaceVariant else MonigoteColors[index])
+                    .border(
+                        width = if (selected) 4.dp else 0.dp,
+                        color = if (selected) MaterialTheme.colorScheme.onBackground else Color.Transparent,
+                        shape = CircleShape,
+                    )
+                    .clickable { onSelect(index) },
+                contentAlignment = Alignment.Center,
+            ) {
+                if (auto) Text("Auto", style = MaterialTheme.typography.labelSmall)
+            }
+        }
+    }
 }
 
 /** Una fila de opciones del monigote (cabeza, cara, ropa…). */

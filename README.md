@@ -10,20 +10,21 @@ casa. Los móviles pitan de vez en cuando y el que busca tiene que encontrarlos 
 2. Un móvil pulsa **Ser el anfitrión (la tele)** y crea su monigote: **también juega**. Se pone en
    horizontal y se ve en la tele con «Enviar pantalla» al Chromecast. Ahí salen los monigotes, el
    temporizador y la clasificación.
-3. Los demás pulsan **Jugar** en su móvil, escriben su nombre y crean su monigote (color, cabeza, cara y ropa, o uno al azar).
+3. Los demás pulsan **Jugar** en su móvil, escriben su nombre y crean su monigote (color, cabeza, cara, ropa y color de los complementos, o uno al azar).
 4. En cada turno busca un jugador, elegido **al azar** entre los que aún no han buscado (el anfitrión
    también puede tocarle). Todos los demás esconden su móvil, el de la tele incluido:
    - El que busca cierra los ojos. Su móvil no se esconde.
-   - Los demás tienen **3 minutos** para esconder su móvil y pulsar «¡Ya está escondido!» (en el móvil
-     de la tele sale un botón grande para eso). Si se acaban los 3 minutos, se sigue igualmente.
-   - Cuando todos están listos hay una cuenta atrás de **15 segundos** y después empieza la búsqueda:
+   - Los demás tienen **3 minutos** (en la partida clásica) para esconder su móvil y pulsar «¡Ya está escondido!»
+     (en el móvil de la tele sale un botón grande para eso). Si se acaba el tiempo, se sigue igualmente.
+   - Cuando todos están listos hay una cuenta atrás (**15 segundos** en la clásica) y después empieza la búsqueda:
      los móviles escondidos bajan el brillo y empiezan a pitar. La tele se sigue viendo igual aunque el móvil anfitrión
      esté escondido.
    - Al encontrar un móvil, se toca su pantalla (en un jugador, después «¡Me ha encontrado!»; en el
      móvil de la tele basta con tocarlo).
    - Si se encuentran todos, el que busca se apunta el tiempo que sobró. Si se acaba el tiempo,
      se apunta 0:00 y los móviles que faltan pitan sin parar hasta que se recuperan.
-5. Cuando todos han buscado una vez, la tele enseña quién ha ganado.
+5. Cuando todos han buscado (una vez, o las rondas que se hayan elegido), la tele enseña quién ha ganado.
+   Con varias rondas se suma el tiempo de sobra de todas.
 
 Si un móvil escondido se queda sin conexión, en la tele se puede tocar su monigote para marcarlo
 como encontrado.
@@ -36,13 +37,19 @@ tiempos y la clasificación, pero sin botones. Sirve para emitirlo al Chromecast
 desde un móvil que no se esconde, así el móvil anfitrión puede jugar y esconderse tranquilo.
 Si se corta la conexión, el espectador vuelve a entrar solo en la sala.
 
-### Dificultad
+### Tipo de partida
 
-| Dificultad | Pita cada | Volumen |
-|-----------|-----------|---------|
-| Fácil     | 3 s       | alto    |
-| Normal    | 6 s       | medio   |
-| Difícil   | 10 s      | bajo    |
+En la sala, el anfitrión elige el tipo de partida (se recuerda para la próxima vez):
+
+| Partida   | Esconder | Cuenta atrás | Buscar | Pitan cada | Volumen | Rondas |
+|-----------|----------|--------------|--------|------------|---------|--------|
+| Rápida    | 1 min    | 10 s         | 2 min  | 3 s        | alto    | 1      |
+| Clásica   | 3 min    | 15 s         | 3 min  | 6 s        | medio   | 1      |
+| Larga     | 5 min    | 15 s         | 5 min  | 10 s       | bajo    | 2      |
+
+Con **Personalizada** se elige cada cosa: el tiempo para esconder (30 s a 5 min), la cuenta atrás
+(5 a 30 s), el tiempo para buscar (1 a 10 min), cada cuánto pitan (3 a 15 s), el volumen y las
+rondas (de 1 a 4 veces que busca cada uno).
 
 ## Salas por internet
 
@@ -88,8 +95,10 @@ app/src/main/java/com/encuentraeltelefono/
 │   ├── HostGame.kt        Anfitrión: turnos, temporizador, clasificación
 │   ├── PlayerGame.kt      Móvil de cada jugador: esconder, pitar, buscar
 │   ├── Look.kt            Aspecto del monigote y perfil guardado
+│   ├── GameSettings.kt    Tipos de partida y ajustes personalizados
+│   ├── TvView.kt          Lo que se ve en la tele (anfitrión y espectador)
 │   ├── Beeper.kt          Pitido generado por código
-│   └── Difficulty.kt      Dificultades
+│   └── Difficulty.kt      Pitido de versiones anteriores y formato de tiempos
 ├── net/
 │   ├── Protocol.kt        Mensajes entre móviles
 │   ├── Connection.kt      Conexión TCP con mensajes JSON
@@ -103,5 +112,6 @@ app/src/main/java/com/encuentraeltelefono/
     ├── Monigote.kt        Dibujo y animación de los monigotes
     ├── HostScreen.kt      Pantalla de la tele
     ├── PlayerScreen.kt    Pantalla del móvil de cada jugador
+    ├── GameSettingsPicker.kt  Elegir el tipo de partida
     └── ...
 ```

@@ -22,14 +22,15 @@ interface TvView {
     val turnNumber: Int
     val turnResult: String
     val timeLimitSec: Int
-    val difficulty: Difficulty
+    /** Cuántas veces busca cada jugador. */
+    val rounds: Int
     val roomCode: String?
 
     val seeker: Player? get() = players.firstOrNull { it.name == seekerName }
     val connectedCount: Int get() = players.count { it.connected }
     val anyPlayed: Boolean get() = players.any { it.timeLeft != null }
 
-    /** Clasificación: más tiempo sobrante primero; los que no han buscado, al final. */
+    /** Clasificación: más tiempo sobrante (sumando todas las rondas) primero; los que no han buscado, al final. */
     val ranking: List<Player>
         get() = players.sortedWith(compareByDescending<Player> { it.timeLeft ?: -1 })
 
@@ -43,7 +44,7 @@ fun TvView.structureJson(): JSONObject = JSONObject()
     .put("turn", turnNumber)
     .put("result", turnResult)
     .put("limit", timeLimitSec)
-    .put("diff", difficulty.name)
+    .put("rounds", rounds)
     .put("code", roomCode ?: "")
     .put("players", JSONArray().apply {
         players.forEach { p ->
@@ -52,6 +53,7 @@ fun TvView.structureJson(): JSONObject = JSONObject()
                 for ((key, value) in p.look.fields()) put(key, value)
                 put("connected", p.connected)
                 put("timeLeft", p.timeLeft ?: -1)
+                put("turns", p.turnsPlayed)
                 put("host", p.isHost)
             })
         }
@@ -93,7 +95,7 @@ class RemoteTv : TvView {
         private set
     override var timeLimitSec by mutableIntStateOf(180)
         private set
-    override var difficulty by mutableStateOf(Difficulty.NORMAL)
+    override var rounds by mutableIntStateOf(1)
         private set
     override var roomCode by mutableStateOf<String?>(null)
         private set
@@ -109,7 +111,7 @@ class RemoteTv : TvView {
         turnNumber = message.optInt("turn")
         turnResult = message.optString("result")
         timeLimitSec = message.optInt("limit", 180)
-        difficulty = Difficulty.entries.firstOrNull { it.name == message.optString("diff") } ?: Difficulty.NORMAL
+        rounds = message.optInt("rounds", 1)
         roomCode = message.optString("code").ifEmpty { null }
         players = message.optJSONArray("players").objects().map { p ->
             Player(
@@ -117,6 +119,7 @@ class RemoteTv : TvView {
                 look = Look.read(p),
                 connected = p.optBoolean("connected"),
                 timeLeft = p.optInt("timeLeft", -1).takeIf { it >= 0 },
+                turnsPlayed = p.optInt("turns"),
                 isHost = p.optBoolean("host"),
             )
         }

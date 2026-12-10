@@ -87,6 +87,9 @@ class PlayerGame(context: Context, val spectator: Boolean = false) {
     /** Segundos hasta que empieza la búsqueda; -1 si aún no ha empezado la cuenta atrás. */
     var countdown by mutableIntStateOf(-1)
         private set
+    /** Segundos de cuenta atrás que ha elegido el anfitrión para esta partida. */
+    var countdownTotal by mutableIntStateOf(15)
+        private set
     /** Se cortó la conexión en mitad de la búsqueda (el móvil sigue pitando igual). */
     var connectionLost by mutableStateOf(false)
         private set
@@ -313,6 +316,7 @@ class PlayerGame(context: Context, val spectator: Boolean = false) {
                 stopBeeping()
                 seekerName = message.optString("seeker")
                 hideRemaining = message.optInt("limit")
+                countdownTotal = message.optInt("countdown", 15)
                 countdown = -1
                 phase = PlayerPhase.HIDE
                 restartClock()
@@ -335,6 +339,7 @@ class PlayerGame(context: Context, val spectator: Boolean = false) {
                     seekFound = 0
                     countdown = -1
                 }
+                countdownTotal = message.optInt("countdown", 15)
                 hideRemaining = message.optInt("limit")
                 phase = PlayerPhase.SEEKER
                 restartClock()
@@ -347,11 +352,16 @@ class PlayerGame(context: Context, val spectator: Boolean = false) {
                 restartClock()
             }
             Msg.SEARCH -> {
-                val difficulty = Difficulty.entries.firstOrNull { it.name == message.optString("diff") }
-                    ?: Difficulty.NORMAL
                 seekerName = message.optString("seeker")
                 phase = PlayerPhase.SEARCHING
-                beeps.start(difficulty)
+                val every = message.optLong("every")
+                val volume = BeepVolume.entries.firstOrNull { it.name == message.optString("vol") }
+                if (every > 0 && volume != null) {
+                    beeps.start(every, volume.volume)
+                } else {
+                    // Anfitrión con una versión anterior de la app
+                    beeps.start(Difficulty.entries.firstOrNull { it.name == message.optString("diff") } ?: Difficulty.NORMAL)
+                }
             }
             Msg.ACK_FOUND -> {
                 stopBeeping()

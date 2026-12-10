@@ -103,7 +103,7 @@ class BeepLoop(context: Context, private val scope: CoroutineScope) {
 
     val isBeeping: Boolean get() = job != null
 
-    fun start(intervalMs: Long, volume: Float, firstDelayMs: Long) {
+    fun start(intervalMs: Long, volume: Float, firstDelayMs: Long = Random.nextLong(500, intervalMs.coerceAtLeast(501))) {
         job?.cancel()
         raiseAlarmVolume()
         job = scope.launch {
@@ -118,8 +118,7 @@ class BeepLoop(context: Context, private val scope: CoroutineScope) {
     }
 
     /** Pitido de la dificultad elegida, empezando en un momento al azar. */
-    fun start(difficulty: Difficulty) =
-        start(difficulty.intervalMs, difficulty.volume, firstDelayMs = Random.nextLong(500, difficulty.intervalMs))
+    fun start(difficulty: Difficulty) = start(difficulty.intervalMs, difficulty.volume)
 
     /** Pitido fuerte y seguido para recuperar un móvil que nadie encontró. */
     fun startRecover() = start(intervalMs = 1_000, volume = 1f, firstDelayMs = 0)

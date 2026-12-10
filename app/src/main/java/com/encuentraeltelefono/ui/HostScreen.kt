@@ -42,7 +42,6 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.encuentraeltelefono.game.Difficulty
 import com.encuentraeltelefono.game.Hider
 import com.encuentraeltelefono.game.HostGame
 import com.encuentraeltelefono.game.HostPhase
@@ -215,26 +214,14 @@ private fun LobbyScreen(game: HostGame) {
             }
         }
 
-        SectionTitle("Dificultad del sonido")
-        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Difficulty.entries.forEach { d ->
-                FilterChip(selected = game.difficulty == d, onClick = { game.difficulty = d }, label = { Text(d.label) })
-            }
-        }
-        Text(game.difficulty.description, style = MaterialTheme.typography.bodySmall)
+        GameSettingsPicker(game)
 
-        SectionTitle("Tiempo de cada turno")
-        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            listOf(60, 120, 180, 300).forEach { seconds ->
-                FilterChip(
-                    selected = game.timeLimitSec == seconds,
-                    onClick = { game.timeLimitSec = seconds },
-                    label = { Text("${seconds / 60} min") },
-                )
+        if (game.anyPlayed) {
+            if (game.rounds > 1 && game.nextSeeker != null) {
+                Text("Ronda ${game.currentRound} de ${game.rounds}", style = MaterialTheme.typography.titleMedium)
             }
+            Ranking(game.ranking)
         }
-
-        if (game.anyPlayed) Ranking(game.ranking)
 
         val next = game.nextSeeker
         Button(
